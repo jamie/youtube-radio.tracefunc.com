@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { Bindings } from "./bindings";
 import { PLAYER_SCRIPT } from "./client/player-script";
-import { getPlaylistById, listPlaylistsWithVideos, recordProgress } from "./db/queries";
+import { getPlaylistById, listPlaylistsWithVideos, recordProgress, resetProgress } from "./db/queries";
 import { runCleanup } from "./jobs/cleanup";
 import { syncAllPlaylists } from "./jobs/sync";
 import { subscribeToPlaylist, updatePlaylistDetails } from "./playlists";
@@ -69,6 +69,15 @@ app.post("/api/progress", async (c) => {
     progressSeconds: body.currentTime,
     durationSeconds: body.duration,
   });
+  return c.body(null, 204);
+});
+
+app.post("/api/progress/reset", async (c) => {
+  const body = await c.req.json<{ videoId?: string }>();
+  if (typeof body.videoId !== "string") {
+    return c.text("Invalid reset payload", 400);
+  }
+  await resetProgress(c.env.DB, body.videoId);
   return c.body(null, 204);
 });
 

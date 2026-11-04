@@ -246,6 +246,18 @@ export async function recordProgress(
     .run();
 }
 
+/**
+ * Rewinds a video to unwatched. Separate from recordProgress because the
+ * client may not know the duration at reset time (it only comes from the
+ * live player), and the stored one should be kept rather than overwritten.
+ */
+export async function resetProgress(db: D1Database, videoId: string): Promise<void> {
+  await db
+    .prepare(`UPDATE videos SET progress_seconds = 0, last_watched_at = datetime('now') WHERE videoid = ?`)
+    .bind(videoId)
+    .run();
+}
+
 const CLEANUP_PROGRESS_THRESHOLD = 0.95;
 
 /**

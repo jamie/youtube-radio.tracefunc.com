@@ -256,6 +256,25 @@ export const PLAYER_SCRIPT = `
     loadVideo(videoId, startSeconds, playlistId);
   });
 
+  // Double-click restarts a video from 0. The two preceding "click" events
+  // have already loaded it at its saved position; this just rewinds it.
+  document.addEventListener("dblclick", function (event) {
+    var target = event.target.closest("[data-video-id]");
+    if (!target) return;
+    event.preventDefault();
+    var videoId = target.getAttribute("data-video-id");
+    var playlistId = target.getAttribute("data-playlist-id");
+    updateLocalProgress(videoId, 0, 0);
+    fetch("/api/progress/reset", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ videoId: videoId }),
+    }).catch(function () {
+      // Best-effort; playback from 0 will overwrite it on the next 30s tick.
+    });
+    loadVideo(videoId, 0, playlistId);
+  });
+
   function isTypingTarget(element) {
     if (!element) return false;
     var tag = element.tagName;

@@ -1,7 +1,7 @@
 import { env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { app } from "../src/index";
-import { createPlaylist, getVideoByVideoId, insertNewVideos } from "../src/db/queries";
+import { createPlaylist, getVideoByVideoId, insertNewVideos, recordProgress } from "../src/db/queries";
 
 // See test/jobs-sync.test.ts: D1 storage is shared across tests in this
 // file, and `videoid`/`youtube_playlist_id` are globally unique.
@@ -190,6 +190,45 @@ describe("POST /api/progress", () => {
     const res = await app.request(
       "/api/progress",
       { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ videoId: "x" }) },
+      env,
+    );
+    expect(res.status).toBe(400);
+  });
+});
+
+describe("POST /api/progress/reset", () => {
+  it("rewinds progress to 0 and keeps the known duration", async () => {
+    const playlist = await createPlaylist(env.DB, {
+      youtubePlaylistId: "PLroutes_reset",
+      url: "https://youtube.com/playlist?list=PLroutes_reset",
+      title: "Reset Playlist",
+      channel: "Reset Channel",
+    });
+    await insertNewVideos(env.DB, playlist.id, [
+      { videoId: "route_reset_v1", title: "V", publishedAt: "2026-01-01T00:00:00Z" },
+    ]);
+    await recordProgress(env.DB, "route_reset_v1", { progressSeconds: 98, durationSeconds: 100 });
+
+    const res = await app.request(
+      "/api/progress/reset",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ videoId: "route_reset_v1" }),
+      },
+      env,
+    );
+
+    expect(res.status).toBe(204);
+    const video = await getVideoByVideoId(env.DB, "route_reset_v1");
+    expect(video?.progress_seconds).toBe(0);
+    expect(video?.duration_seconds).toBe(100);
+  });
+
+  it("rejects a malformed payload", async () => {
+    const res = await app.request(
+      "/api/progress/reset",
+      { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({}) },
       env,
     );
     expect(res.status).toBe(400);

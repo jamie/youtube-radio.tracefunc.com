@@ -25,7 +25,7 @@ export const PLAYER_SCRIPT = `
   // — those are our setup's fault and would mark every video in turn.
   var UNAVAILABLE_ERROR_CODES = [100, 101, 150, 151];
 
-  // Auto-played videos that loaded but never started playing — seen on a
+  // Videos that loaded but never started playing — seen on a
   // work network behind Zscaler, where the embed loads but the stream
   // stalls without ever raising onError. Kept in memory only (not
   // localStorage): a stall looks transient, so a page reload gives these
@@ -87,9 +87,10 @@ export const PLAYER_SCRIPT = `
     }
   }
 
-  // After auto-playing a video, check back in STALL_TIMEOUT_MS: if the
-  // playhead hasn't moved off where it started, flag it as stalled and move
-  // on. Manually-clicked videos aren't watched — you're there to see it.
+  // After loading a video (clicked or auto-queued), check back in
+  // STALL_TIMEOUT_MS: if the playhead hasn't moved off where it started,
+  // flag it as stalled and move on. Only started from loadVideo, so later
+  // play/pause presses on an already-loaded video never trigger a check.
   function startStallTimer(videoId, startSeconds) {
     clearStallTimer();
     stallTimer = setTimeout(function () {
@@ -97,7 +98,7 @@ export const PLAYER_SCRIPT = `
       if (currentVideoId !== videoId) return;
       var currentTime = (player && typeof player.getCurrentTime === "function" && player.getCurrentTime()) || 0;
       if (currentTime > startSeconds + 0.5) return;
-      console.warn("Video " + videoId + " made no progress " + (STALL_TIMEOUT_MS / 1000) + "s after auto-play; skipping");
+      console.warn("Video " + videoId + " made no progress " + (STALL_TIMEOUT_MS / 1000) + "s after loading; skipping");
       setStalled(videoId, true);
       playNext();
     }, STALL_TIMEOUT_MS);
@@ -121,7 +122,7 @@ export const PLAYER_SCRIPT = `
     if (el) el.classList.add("playing");
   }
 
-  function loadVideo(videoId, startSeconds, playlistId, autoplayed) {
+  function loadVideo(videoId, startSeconds, playlistId) {
     clearStallTimer();
     if (!playerReady) {
       pendingLoad = { videoId: videoId, startSeconds: startSeconds, playlistId: playlistId };
@@ -131,7 +132,7 @@ export const PLAYER_SCRIPT = `
     currentVideoId = videoId;
     currentPlaylistId = playlistId || null;
     player.loadVideoById({ videoId: videoId, startSeconds: startSeconds || 0 });
-    if (autoplayed) startStallTimer(videoId, startSeconds || 0);
+    startStallTimer(videoId, startSeconds || 0);
   }
 
   // Finds a random not-yet-done video from the oldest week bucket that still
@@ -171,7 +172,7 @@ export const PLAYER_SCRIPT = `
   function playNext() {
     var next = pickNextVideo();
     if (!next) return;
-    loadVideo(next.videoId, next.startSeconds, next.playlistId, true);
+    loadVideo(next.videoId, next.startSeconds, next.playlistId);
   }
 
   // Mirrors progress-glyph.ts's classification so the grid can react

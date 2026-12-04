@@ -35,8 +35,8 @@ export const PLAYER_SCRIPT = `
   var stallTimer = null;
 
   // On-page log (the side panel next to the player), mirrored to the
-  // console. Newest entries at the top; capped so a long session doesn't
-  // grow the page without bound.
+  // console. Newest entries at the bottom, scrolled into view; capped so
+  // a long session doesn't grow the page without bound.
   var LOG_LIMIT = 200;
 
   function pad2(n) {
@@ -58,8 +58,9 @@ export const PLAYER_SCRIPT = `
     time.textContent = pad2(now.getHours()) + ":" + pad2(now.getMinutes()) + ":" + pad2(now.getSeconds());
     item.appendChild(time);
     item.appendChild(document.createTextNode(message));
-    list.insertBefore(item, list.firstChild);
-    while (list.children.length > LOG_LIMIT) list.removeChild(list.lastChild);
+    list.appendChild(item);
+    while (list.children.length > LOG_LIMIT) list.removeChild(list.firstChild);
+    list.scrollTop = list.scrollHeight;
   }
 
   // "Title (Channel)", from the grid's data attributes; falls back to the

@@ -25,6 +25,15 @@ export const PLAYER_SCRIPT = `
   // — those are our setup's fault and would mark every video in turn.
   var UNAVAILABLE_ERROR_CODES = [100, 101, 150, 151];
 
+  // Auto-played videos that loaded but never started playing — seen on a
+  // work network behind Zscaler, where the embed loads but the stream
+  // stalls without ever raising onError. Kept in memory only (not
+  // localStorage): a stall looks transient, so a page reload gives these
+  // videos another chance.
+  var STALL_TIMEOUT_MS = 10000;
+  var stalledVideoIds = {};
+  var stallTimer = null;
+
   function readUnavailable() {
     try {
       var parsed = JSON.parse(localStorage.getItem(UNAVAILABLE_STORAGE_KEY) || "{}");
@@ -50,8 +59,48 @@ export const PLAYER_SCRIPT = `
       delete map[videoId];
     }
     writeUnavailable(map);
+    refreshUnavailableMarker(videoId);
+  }
+
+  function setStalled(videoId, stalled) {
+    if (stalled) {
+      stalledVideoIds[videoId] = true;
+    } else {
+      delete stalledVideoIds[videoId];
+    }
+    refreshUnavailableMarker(videoId);
+  }
+
+  function isSkipped(videoId, unavailableMap) {
+    return !!(stalledVideoIds[videoId] || (unavailableMap || readUnavailable())[videoId]);
+  }
+
+  function refreshUnavailableMarker(videoId) {
     var el = findVideoElement(videoId);
-    if (el) el.classList.toggle("unavailable", unavailable);
+    if (el) el.classList.toggle("unavailable", isSkipped(videoId));
+  }
+
+  function clearStallTimer() {
+    if (stallTimer) {
+      clearTimeout(stallTimer);
+      stallTimer = null;
+    }
+  }
+
+  // After auto-playing a video, check back in STALL_TIMEOUT_MS: if the
+  // playhead hasn't moved off where it started, flag it as stalled and move
+  // on. Manually-clicked videos aren't watched — you're there to see it.
+  function startStallTimer(videoId, startSeconds) {
+    clearStallTimer();
+    stallTimer = setTimeout(function () {
+      stallTimer = null;
+      if (currentVideoId !== videoId) return;
+      var currentTime = (player && typeof player.getCurrentTime === "function" && player.getCurrentTime()) || 0;
+      if (currentTime > startSeconds + 0.5) return;
+      console.warn("Video " + videoId + " made no progress " + (STALL_TIMEOUT_MS / 1000) + "s after auto-play; skipping");
+      setStalled(videoId, true);
+      playNext();
+    }, STALL_TIMEOUT_MS);
   }
 
   function applyUnavailableMarkers() {
@@ -64,7 +113,8 @@ export const PLAYER_SCRIPT = `
     }
   }
 
-  function loadVideo(videoId, startSeconds, playlistId) {
+  function loadVideo(videoId, startSeconds, playlistId, autoplayed) {
+    clearStallTimer();
     if (!playerReady) {
       pendingLoad = { videoId: videoId, startSeconds: startSeconds, playlistId: playlistId };
       return;
@@ -72,6 +122,7 @@ export const PLAYER_SCRIPT = `
     currentVideoId = videoId;
     currentPlaylistId = playlistId || null;
     player.loadVideoById({ videoId: videoId, startSeconds: startSeconds || 0 });
+    if (autoplayed) startStallTimer(videoId, startSeconds || 0);
   }
 
   // Finds a random not-yet-done video from the oldest week bucket that still
@@ -85,7 +136,7 @@ export const PLAYER_SCRIPT = `
       var el = elements[i];
       var glyph = el.querySelector(".video-glyph");
       if (glyph && glyph.classList.contains("done")) continue;
-      if (unavailable[el.getAttribute("data-video-id")]) continue;
+      if (isSkipped(el.getAttribute("data-video-id"), unavailable)) continue;
       var week = el.getAttribute("data-week");
       if (!week) continue;
       var entry = {
@@ -111,7 +162,7 @@ export const PLAYER_SCRIPT = `
   function playNext() {
     var next = pickNextVideo();
     if (!next) return;
-    loadVideo(next.videoId, next.startSeconds, next.playlistId);
+    loadVideo(next.videoId, next.startSeconds, next.playlistId, true);
   }
 
   // Mirrors progress-glyph.ts's classification so the grid can react
@@ -193,12 +244,17 @@ export const PLAYER_SCRIPT = `
       if (currentVideoId && readUnavailable()[currentVideoId]) {
         setUnavailable(currentVideoId, false);
       }
+      if (currentVideoId && stalledVideoIds[currentVideoId]) {
+        setStalled(currentVideoId, false);
+      }
       stopProgressTimer();
       progressTimer = setInterval(function () {
         reportProgress(false);
       }, PROGRESS_INTERVAL_MS);
     } else {
       stopProgressTimer();
+      // A deliberate pause during the stall window isn't a stall.
+      if (event.data === 2) clearStallTimer();
       if (event.data === 0) {
         // Natural end: mark the video fully watched (rather than whatever
         // currentTime the player last reported) so it isn't re-queued as
@@ -217,6 +273,7 @@ export const PLAYER_SCRIPT = `
     console.warn("YouTube player error " + event.data + " for video " + currentVideoId);
     if (!currentVideoId || UNAVAILABLE_ERROR_CODES.indexOf(event.data) === -1) return;
     stopProgressTimer();
+    clearStallTimer();
     setUnavailable(currentVideoId, true);
     playNext();
   }

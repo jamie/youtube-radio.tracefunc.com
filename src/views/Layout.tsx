@@ -14,8 +14,9 @@ export const Layout: FC<PropsWithChildren> = ({ children }) => (
         th { background: #f5f5f5; font-weight: 600; white-space: nowrap; }
         .video-cell { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.4rem;
                       padding: 0.15rem 0; }
-        .video { display: inline-block; flex: none; cursor: pointer; border: none; background: none;
-                 padding: 0; font-size: 1rem; }
+        .video { display: inline-block; flex: none; cursor: pointer; background: none;
+                 border: 2px solid transparent; border-radius: 3px; padding: 0; font-size: 1rem; }
+        .video.playing { border-color: #ff0000; }
         .video-glyph { display: inline-block; width: 1.2em; border-radius: 2px; }
         .video-glyph.unwatched { color: #bbb; }
         .video-glyph.in-progress { color: #d18b00; }

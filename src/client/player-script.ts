@@ -113,12 +113,21 @@ export const PLAYER_SCRIPT = `
     }
   }
 
+  // Outlines the video currently loaded in the player (see .video.playing).
+  function markPlaying(videoId) {
+    var previous = currentVideoId && findVideoElement(currentVideoId);
+    if (previous) previous.classList.remove("playing");
+    var el = findVideoElement(videoId);
+    if (el) el.classList.add("playing");
+  }
+
   function loadVideo(videoId, startSeconds, playlistId, autoplayed) {
     clearStallTimer();
     if (!playerReady) {
       pendingLoad = { videoId: videoId, startSeconds: startSeconds, playlistId: playlistId };
       return;
     }
+    markPlaying(videoId);
     currentVideoId = videoId;
     currentPlaylistId = playlistId || null;
     player.loadVideoById({ videoId: videoId, startSeconds: startSeconds || 0 });

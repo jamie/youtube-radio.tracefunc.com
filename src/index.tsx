@@ -14,7 +14,7 @@ export const app = new Hono<{ Bindings: Bindings }>();
 app.get("/", async (c) => {
   const playlists = await listPlaylistsWithVideos(c.env.DB);
   return c.html(
-    <Layout>
+    <Layout commit={c.env.GIT_COMMIT}>
       <Grid playlists={playlists} />
     </Layout>,
   );
@@ -36,7 +36,7 @@ app.get("/playlists/:id/edit", async (c) => {
   const playlist = await getPlaylistById(c.env.DB, id);
   if (!playlist) return c.text("Playlist not found", 404);
   return c.html(
-    <Layout>
+    <Layout commit={c.env.GIT_COMMIT}>
       <EditPlaylist playlist={playlist} />
     </Layout>,
   );

@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
-    "deploy": "wrangler deploy",
+    "deploy": "wrangler deploy --var GIT_COMMIT:$(git rev-parse --short HEAD)$(git diff --quiet HEAD || echo -dirty)",
     "test": "vitest run",
     "typecheck": "tsc --noEmit && tsc --noEmit -p scripts",
     "db:migrate:local": "wrangler d1 migrations apply radio-tracefunc-com --local",

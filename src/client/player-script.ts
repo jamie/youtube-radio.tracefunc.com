@@ -34,6 +34,55 @@ export const PLAYER_SCRIPT = `
   var stalledVideoIds = {};
   var stallTimer = null;
 
+  // On-page log (the side panel next to the player), mirrored to the
+  // console. Newest entries at the top; capped so a long session doesn't
+  // grow the page without bound.
+  var LOG_LIMIT = 200;
+
+  function pad2(n) {
+    return (n < 10 ? "0" : "") + n;
+  }
+
+  function log(message, isError) {
+    if (isError) {
+      console.warn(message);
+    } else {
+      console.log(message);
+    }
+    var list = document.getElementById("log");
+    if (!list) return;
+    var now = new Date();
+    var item = document.createElement("li");
+    if (isError) item.className = "error";
+    var time = document.createElement("time");
+    time.textContent = pad2(now.getHours()) + ":" + pad2(now.getMinutes()) + ":" + pad2(now.getSeconds());
+    item.appendChild(time);
+    item.appendChild(document.createTextNode(message));
+    list.insertBefore(item, list.firstChild);
+    while (list.children.length > LOG_LIMIT) list.removeChild(list.lastChild);
+  }
+
+  // "Title (Channel)", from the grid's data attributes; falls back to the
+  // bare video id for anything not on the page.
+  function describeVideo(videoId) {
+    var el = findVideoElement(videoId);
+    var title = el && el.getAttribute("data-title");
+    if (!title) return videoId;
+    var channel = el.getAttribute("data-channel");
+    return channel ? title + " (" + channel + ")" : title;
+  }
+
+  // What YT onError codes mean, per the IFrame Player API docs.
+  var ERROR_DESCRIPTIONS = {
+    2: "invalid parameter",
+    5: "HTML5 player error",
+    100: "not found or private",
+    101: "embedding not allowed",
+    150: "embedding not allowed",
+    151: "blocked (likely Restricted Mode)",
+    153: "missing referrer",
+  };
+
   function readUnavailable() {
     try {
       var parsed = JSON.parse(localStorage.getItem(UNAVAILABLE_STORAGE_KEY) || "{}");
@@ -98,7 +147,7 @@ export const PLAYER_SCRIPT = `
       if (currentVideoId !== videoId) return;
       var currentTime = (player && typeof player.getCurrentTime === "function" && player.getCurrentTime()) || 0;
       if (currentTime > startSeconds + 0.5) return;
-      console.warn("Video " + videoId + " made no progress " + (STALL_TIMEOUT_MS / 1000) + "s after loading; skipping");
+      log("No progress " + (STALL_TIMEOUT_MS / 1000) + "s after loading " + describeVideo(videoId) + "; skipping until reload", true);
       setStalled(videoId, true);
       playNext();
     }, STALL_TIMEOUT_MS);
@@ -122,11 +171,20 @@ export const PLAYER_SCRIPT = `
     if (el) el.classList.add("playing");
   }
 
-  function loadVideo(videoId, startSeconds, playlistId) {
+  // "reason" is just for the log: "clicked", "auto" or "restart".
+  function loadVideo(videoId, startSeconds, playlistId, reason) {
     clearStallTimer();
     if (!playerReady) {
-      pendingLoad = { videoId: videoId, startSeconds: startSeconds, playlistId: playlistId };
+      pendingLoad = { videoId: videoId, startSeconds: startSeconds, playlistId: playlistId, reason: reason };
       return;
+    }
+    if (reason === "restart") {
+      log("Restarting " + describeVideo(videoId) + " from 0");
+    } else if (videoId !== currentVideoId) {
+      // Re-clicking the current video (including the two clicks ahead of a
+      // double-click) isn't a switch, so it isn't logged.
+      var at = startSeconds > 0 ? " at " + formatSeconds(startSeconds) : "";
+      log((reason === "auto" ? "Auto-playing " : "Playing ") + describeVideo(videoId) + at);
     }
     markPlaying(videoId);
     currentVideoId = videoId;
@@ -171,8 +229,18 @@ export const PLAYER_SCRIPT = `
 
   function playNext() {
     var next = pickNextVideo();
-    if (!next) return;
-    loadVideo(next.videoId, next.startSeconds, next.playlistId);
+    if (!next) {
+      log("Nothing left to auto-play");
+      return;
+    }
+    loadVideo(next.videoId, next.startSeconds, next.playlistId, "auto");
+  }
+
+  function formatSeconds(totalSeconds) {
+    var t = Math.floor(totalSeconds);
+    var h = Math.floor(t / 3600);
+    var m = Math.floor((t % 3600) / 60);
+    return (h > 0 ? h + ":" + pad2(m) : String(m)) + ":" + pad2(t % 60);
   }
 
   // Mirrors progress-glyph.ts's classification so the grid can react
@@ -228,14 +296,24 @@ export const PLAYER_SCRIPT = `
     var duration = player.getDuration();
     if (!duration) return; // duration is 0 for a moment right after loadVideoById
     var currentTime = forceEnded ? duration : player.getCurrentTime();
-    updateLocalProgress(currentVideoId, currentTime, duration);
-    fetch("/api/progress", {
+    var videoId = currentVideoId;
+    updateLocalProgress(videoId, currentTime, duration);
+    // Best-effort; the next 30s tick (or the next page load) will retry.
+    postJson("/api/progress", { videoId: videoId, currentTime: currentTime, duration: duration }, !!isFinal)
+      .catch(function (error) {
+        log("Couldn't save progress for " + describeVideo(videoId) + ": " + error.message, true);
+      });
+  }
+
+  // Rejects on a non-2xx response too, so callers can log either failure.
+  function postJson(url, body, keepalive) {
+    return fetch(url, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ videoId: currentVideoId, currentTime: currentTime, duration: duration }),
-      keepalive: !!isFinal,
-    }).catch(function () {
-      // Best-effort; the next 30s tick (or the next page load) will retry.
+      body: JSON.stringify(body),
+      keepalive: !!keepalive,
+    }).then(function (res) {
+      if (!res.ok) throw new Error("HTTP " + res.status);
     });
   }
 
@@ -280,8 +358,14 @@ export const PLAYER_SCRIPT = `
   }
 
   function onPlayerError(event) {
-    console.warn("YouTube player error " + event.data + " for video " + currentVideoId);
-    if (!currentVideoId || UNAVAILABLE_ERROR_CODES.indexOf(event.data) === -1) return;
+    var skip = !!currentVideoId && UNAVAILABLE_ERROR_CODES.indexOf(event.data) !== -1;
+    log(
+      "YouTube error " + event.data + " (" + (ERROR_DESCRIPTIONS[event.data] || "unknown") + ") on " +
+        (currentVideoId ? describeVideo(currentVideoId) : "no video") +
+        (skip ? "; skipping on this browser" : ""),
+      true,
+    );
+    if (!skip) return;
     stopProgressTimer();
     clearStallTimer();
     setUnavailable(currentVideoId, true);
@@ -296,7 +380,7 @@ export const PLAYER_SCRIPT = `
         onReady: function () {
           playerReady = true;
           if (pendingLoad) {
-            loadVideo(pendingLoad.videoId, pendingLoad.startSeconds, pendingLoad.playlistId);
+            loadVideo(pendingLoad.videoId, pendingLoad.startSeconds, pendingLoad.playlistId, pendingLoad.reason);
             pendingLoad = null;
           }
         },
@@ -320,7 +404,7 @@ export const PLAYER_SCRIPT = `
       // switching away, rather than waiting for the next 30s tick.
       reportProgress(true);
     }
-    loadVideo(videoId, startSeconds, playlistId);
+    loadVideo(videoId, startSeconds, playlistId, "clicked");
   });
 
   // Double-click restarts a video from 0. The two preceding "click" events
@@ -332,14 +416,11 @@ export const PLAYER_SCRIPT = `
     var videoId = target.getAttribute("data-video-id");
     var playlistId = target.getAttribute("data-playlist-id");
     updateLocalProgress(videoId, 0, 0);
-    fetch("/api/progress/reset", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ videoId: videoId }),
-    }).catch(function () {
-      // Best-effort; playback from 0 will overwrite it on the next 30s tick.
+    // Best-effort; playback from 0 will overwrite it on the next 30s tick.
+    postJson("/api/progress/reset", { videoId: videoId }).catch(function (error) {
+      log("Couldn't reset progress for " + describeVideo(videoId) + ": " + error.message, true);
     });
-    loadVideo(videoId, 0, playlistId);
+    loadVideo(videoId, 0, playlistId, "restart");
   });
 
   function isTypingTarget(element) {

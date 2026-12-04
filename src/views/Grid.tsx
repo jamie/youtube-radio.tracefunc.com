@@ -3,7 +3,7 @@ import { buildWeekColumns, formatWeekLabel, groupVideosByWeek, type PlaylistWith
 import { computeProgressGlyph } from "../progress-glyph";
 import type { VideoRow } from "../db/queries";
 
-const VideoIndicator: FC<{ video: VideoRow; week: string }> = ({ video, week }) => {
+const VideoIndicator: FC<{ video: VideoRow; week: string; channel: string }> = ({ video, week, channel }) => {
   const glyph = computeProgressGlyph(video.progress_seconds, video.duration_seconds);
   return (
     <button
@@ -13,6 +13,8 @@ const VideoIndicator: FC<{ video: VideoRow; week: string }> = ({ video, week }) 
       data-progress-seconds={video.progress_seconds}
       data-playlist-id={video.playlist_id}
       data-week={week}
+      data-title={video.title}
+      data-channel={channel}
       title={video.title}
     >
       <span class={`video-glyph ${glyph.state}`}>{glyph.char}</span>
@@ -21,10 +23,10 @@ const VideoIndicator: FC<{ video: VideoRow; week: string }> = ({ video, week }) 
 };
 
 // A week's videos for one playlist, all in a single wrapping flex row.
-const VideoCell: FC<{ videos: VideoRow[]; week: string }> = ({ videos, week }) => (
+const VideoCell: FC<{ videos: VideoRow[]; week: string; channel: string }> = ({ videos, week, channel }) => (
   <div class="video-cell">
     {videos.map((video) => (
-      <VideoIndicator key={video.videoid} video={video} week={week} />
+      <VideoIndicator key={video.videoid} video={video} week={week} channel={channel} />
     ))}
   </div>
 );
@@ -69,7 +71,7 @@ export const Grid: FC<{ playlists: PlaylistWithVideos[] }> = ({ playlists }) => 
                   </td>
                   {weeks.map((week) => (
                     <td>
-                      <VideoCell videos={grouped.get(week) ?? []} week={week} />
+                      <VideoCell videos={grouped.get(week) ?? []} week={week} channel={playlist.channel ?? playlistLabel(playlist)} />
                     </td>
                   ))}
                 </tr>

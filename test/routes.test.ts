@@ -24,6 +24,15 @@ describe("GET /", () => {
     expect(html).toContain("Route Test Playlist");
     expect(html).toContain("Route Video 1");
     expect(html).toContain('data-video-id="route_v1"');
+    expect(html).toContain('data-title="Route Video 1"');
+    expect(html).toContain('data-channel="Route Test Channel"');
+  });
+
+  it("shows the deployed commit, or 'dev' when none was injected", async () => {
+    const deployed = await (await app.request("/", {}, { ...env, GIT_COMMIT: "abc1234" })).text();
+    expect(deployed).toContain("<code>abc1234</code>");
+    const local = await (await app.request("/", {}, env)).text();
+    expect(local).toContain("<code>dev</code>");
   });
 });
 

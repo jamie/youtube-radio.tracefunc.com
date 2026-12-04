@@ -1,6 +1,6 @@
 import type { FC, PropsWithChildren } from "hono/jsx";
 
-export const Layout: FC<PropsWithChildren> = ({ children }) => (
+export const Layout: FC<PropsWithChildren<{ commit?: string }>> = ({ commit, children }) => (
   <html lang="en">
     <head>
       <meta charset="utf-8" />
@@ -8,7 +8,17 @@ export const Layout: FC<PropsWithChildren> = ({ children }) => (
       <title>Radio YT</title>
       <style>{`
         body { font-family: system-ui, sans-serif; margin: 1.5rem; }
-        #player { margin-bottom: 1.5rem; }
+        .player-row { display: flex; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.5rem; }
+        #player { flex: none; max-width: 100%; }
+        .side-panel { flex: 1 1 20rem; min-width: 0; height: 390px; display: flex; flex-direction: column;
+                      border: 1px solid #ddd; font-size: 0.8rem; }
+        .side-panel .deploy { padding: 0.3rem 0.5rem; background: #f5f5f5; border-bottom: 1px solid #ddd;
+                              color: #555; }
+        .side-panel code { font-size: 0.85em; }
+        #log { flex: 1; overflow-y: auto; margin: 0; padding: 0.3rem 0.5rem; list-style: none; }
+        #log li { padding: 0.1rem 0; border-bottom: 1px solid #f0f0f0; overflow-wrap: anywhere; }
+        #log time { color: #999; margin-right: 0.4rem; font-variant-numeric: tabular-nums; }
+        #log li.error { color: #c0392b; }
         table { border-collapse: collapse; width: 100%; }
         th, td { border: 1px solid #ddd; padding: 0.4rem; vertical-align: top; text-align: left; }
         th { background: #f5f5f5; font-weight: 600; white-space: nowrap; }
@@ -32,7 +42,15 @@ export const Layout: FC<PropsWithChildren> = ({ children }) => (
       `}</style>
     </head>
     <body>
-      <div id="player"></div>
+      <div class="player-row">
+        <div id="player"></div>
+        <aside class="side-panel">
+          <div class="deploy">
+            Deploy <code>{commit ?? "dev"}</code>
+          </div>
+          <ul id="log"></ul>
+        </aside>
+      </div>
       {children}
       <script src="/player.js"></script>
     </body>

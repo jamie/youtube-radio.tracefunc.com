@@ -3,6 +3,7 @@ import {
   buildWeekColumns,
   formatWeekLabel,
   groupVideosByWeek,
+  sortPlaylists,
   weekKey,
   type PlaylistWithVideos,
 } from "../src/grid";
@@ -77,5 +78,30 @@ describe("buildWeekColumns / groupVideosByWeek", () => {
 describe("formatWeekLabel", () => {
   it("drops the year", () => {
     expect(formatWeekLabel("2026-08-24")).toBe("08-24");
+  });
+});
+
+describe("sortPlaylists", () => {
+  const playlist = (id: number, title: string | null, videoCount: number): PlaylistWithVideos => ({
+    id,
+    youtube_playlist_id: `PL${id}`,
+    url: `u${id}`,
+    title,
+    channel: null,
+    created_at: "x",
+    last_synced_at: null,
+    last_sync_error: null,
+    videos: Array.from({ length: videoCount }, (_, i) => video({ id: i, videoid: `v${id}-${i}` })),
+  });
+
+  it("puts playlists without videos last, alphabetical within each group", () => {
+    const sorted = sortPlaylists([
+      playlist(1, "Alpha (empty)", 0),
+      playlist(2, "Zeta", 1),
+      playlist(3, "Beta", 2),
+      playlist(4, "Aardvark (empty)", 0),
+      playlist(5, null, 1),
+    ]);
+    expect(sorted.map((p) => p.id)).toEqual([3, 5, 2, 4, 1]);
   });
 });

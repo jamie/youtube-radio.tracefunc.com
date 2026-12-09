@@ -1,5 +1,5 @@
 import type { FC } from "hono/jsx";
-import { buildWeekColumns, formatWeekLabel, groupVideosByWeek, type PlaylistWithVideos } from "../grid";
+import { buildWeekColumns, formatWeekLabel, groupVideosByWeek, sortPlaylists, type PlaylistWithVideos } from "../grid";
 import { computeProgressGlyph } from "../progress-glyph";
 import type { VideoRow } from "../db/queries";
 
@@ -35,7 +35,7 @@ const playlistLabel = (playlist: PlaylistWithVideos) => playlist.title ?? playli
 
 export const Grid: FC<{ playlists: PlaylistWithVideos[] }> = ({ playlists }) => {
   const weeks = buildWeekColumns(playlists);
-  const sortedPlaylists = [...playlists].sort((a, b) => playlistLabel(a).localeCompare(playlistLabel(b)));
+  const sortedPlaylists = sortPlaylists(playlists);
 
   return (
     <div>

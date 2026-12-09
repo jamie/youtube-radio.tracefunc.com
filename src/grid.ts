@@ -42,3 +42,13 @@ export function groupVideosByWeek(playlist: PlaylistWithVideos): Map<string, Vid
 export function formatWeekLabel(week: string): string {
   return week.slice(5);
 }
+
+const playlistLabel = (playlist: PlaylistWithVideos) => playlist.title ?? playlist.youtube_playlist_id;
+
+/** Playlists with videos first, empty ones last; alphabetical by label within each group. */
+export function sortPlaylists(playlists: PlaylistWithVideos[]): PlaylistWithVideos[] {
+  return [...playlists].sort((a, b) => {
+    const emptyDiff = Number(a.videos.length === 0) - Number(b.videos.length === 0);
+    return emptyDiff !== 0 ? emptyDiff : playlistLabel(a).localeCompare(playlistLabel(b));
+  });
+}

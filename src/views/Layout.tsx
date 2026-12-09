@@ -22,6 +22,8 @@ export const Layout: FC<PropsWithChildren<{ commit?: string }>> = ({ commit, chi
         table { border-collapse: collapse; width: 100%; }
         th, td { border: 1px solid #ddd; padding: 0.4rem; vertical-align: top; text-align: left; }
         th { background: #f5f5f5; font-weight: 600; white-space: nowrap; }
+        tbody td { background: #fff; }
+        tbody td:nth-child(odd) { background: #f5f5f5; }
         .video-cell { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.4rem;
                       padding: 0.15rem 0; }
         .video { display: inline-block; flex: none; cursor: pointer; background: none;

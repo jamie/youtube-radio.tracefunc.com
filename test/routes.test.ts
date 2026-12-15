@@ -28,6 +28,12 @@ describe("GET /", () => {
     expect(html).toContain('data-channel="Route Test Channel"');
   });
 
+  it("serves the stylesheet unescaped so quoted CSS content survives", async () => {
+    const html = await (await app.request("/", {}, env)).text();
+    expect(html).toContain('content: "\\1F6AB"');
+    expect(html).not.toContain("&quot;");
+  });
+
   it("shows the deployed commit, or 'dev' when none was injected", async () => {
     const deployed = await (await app.request("/", {}, { ...env, GIT_COMMIT: "abc1234" })).text();
     expect(deployed).toContain("<code>abc1234</code>");

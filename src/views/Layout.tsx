@@ -6,7 +6,8 @@ export const Layout: FC<PropsWithChildren<{ commit?: string }>> = ({ commit, chi
       <meta charset="utf-8" />
       <meta name="viewport" content="width=device-width, initial-scale=1" />
       <title>Radio YT</title>
-      <style>{`
+      {/* Raw, not escaped: JSX would turn the quotes in `content: "..."` into &quot;, breaking the CSS. */}
+      <style dangerouslySetInnerHTML={{ __html: `
         body { font-family: system-ui, sans-serif; margin: 1.5rem; }
         .player-row { display: flex; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.5rem; }
         #player { flex: none; max-width: 100%; }
@@ -45,7 +46,7 @@ export const Layout: FC<PropsWithChildren<{ commit?: string }>> = ({ commit, chi
         form.edit-playlist input { padding: 0.4rem; }
         .playlist-actions { white-space: nowrap; }
         .playlist-actions a { margin-right: 0.6rem; }
-      `}</style>
+      ` }} />
     </head>
     <body>
       <div class="player-row">

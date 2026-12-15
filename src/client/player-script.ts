@@ -125,9 +125,14 @@ export const PLAYER_SCRIPT = `
     return !!(stalledVideoIds[videoId] || (unavailableMap || readUnavailable())[videoId]);
   }
 
-  function refreshUnavailableMarker(videoId) {
+  // 🚫 (persistent, localStorage) wins over ⚠️ (this page load only); the
+  // emoji themselves are drawn by CSS from these two classes.
+  function refreshUnavailableMarker(videoId, unavailableMap) {
     var el = findVideoElement(videoId);
-    if (el) el.classList.toggle("unavailable", isSkipped(videoId));
+    if (!el) return;
+    var persistent = !!(unavailableMap || readUnavailable())[videoId];
+    el.classList.toggle("unavailable", persistent);
+    el.classList.toggle("stalled", !persistent && !!stalledVideoIds[videoId]);
   }
 
   function clearStallTimer() {
@@ -158,9 +163,7 @@ export const PLAYER_SCRIPT = `
     var map = readUnavailable();
     var elements = document.querySelectorAll(".video[data-video-id]");
     for (var i = 0; i < elements.length; i++) {
-      if (map[elements[i].getAttribute("data-video-id")]) {
-        elements[i].classList.add("unavailable");
-      }
+      refreshUnavailableMarker(elements[i].getAttribute("data-video-id"), map);
     }
   }
 
@@ -422,6 +425,24 @@ export const PLAYER_SCRIPT = `
       log("Couldn't reset progress for " + describeVideo(videoId) + ": " + error.message, true);
     });
     loadVideo(videoId, 0, playlistId, "restart");
+  });
+
+  // Right-click toggles the persistent skip by hand: skipped (🚫 or ⚠️) ->
+  // cleared, otherwise -> 🚫. Clearing also drops a session stall so the
+  // video really does become eligible again.
+  document.addEventListener("contextmenu", function (event) {
+    var target = event.target.closest(".video[data-video-id]");
+    if (!target) return;
+    event.preventDefault();
+    var videoId = target.getAttribute("data-video-id");
+    if (isSkipped(videoId)) {
+      delete stalledVideoIds[videoId];
+      setUnavailable(videoId, false);
+      log("Un-skipped " + describeVideo(videoId));
+    } else {
+      setUnavailable(videoId, true);
+      log("Skipping " + describeVideo(videoId) + " on this browser");
+    }
   });
 
   function isTypingTarget(element) {

@@ -33,7 +33,11 @@ export const Layout: FC<PropsWithChildren<{ commit?: string }>> = ({ commit, chi
         .video-glyph.unwatched { color: #bbb; }
         .video-glyph.in-progress { color: #d18b00; }
         .video-glyph.done { color: #2a8f4d; }
-        .video.unavailable .video-glyph { color: #c0392b; }
+        .video-skip { display: none; width: 1.2em; }
+        .video.unavailable .video-glyph, .video.stalled .video-glyph { display: none; }
+        .video.unavailable .video-skip, .video.stalled .video-skip { display: inline-block; }
+        .video.unavailable .video-skip::before { content: "\\1F6AB"; }
+        .video.stalled .video-skip::before { content: "\\26A0\\FE0F"; }
         form.subscribe { margin-bottom: 1.5rem; display: flex; gap: 0.5rem; }
         form.subscribe input { flex: 1; padding: 0.4rem; }
         form.edit-playlist { display: flex; flex-direction: column; gap: 0.75rem; max-width: 32rem; }

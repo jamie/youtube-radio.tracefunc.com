@@ -18,6 +18,7 @@ const VideoIndicator: FC<{ video: VideoRow; week: string; channel: string }> = (
       title={video.title}
     >
       <span class={`video-glyph ${glyph.state}`}>{glyph.char}</span>
+      <span class="video-skip" />
     </button>
   );
 };

@@ -6,6 +6,8 @@ export const PLAYER_SCRIPT = `
   "use strict";
 
   var PROGRESS_INTERVAL_MS = 30000;
+  var NEXT_VIDEO_WEEKS = 3;
+  var PROGRESS_PREFERENCE_THRESHOLD = 0.05;
 
   var player = null;
   var playerReady = false;
@@ -244,11 +246,17 @@ export const PLAYER_SCRIPT = `
     startStallTimer(videoId, startSeconds || 0);
   }
 
-  // Finds a random not-yet-done video from the oldest week bucket that still
-  // has incomplete videos, preferring one from a different playlist than
-  // what's currently playing so we don't just binge one show back-to-back.
+  // Mirrors src/next-video.ts's selection logic (keep the two in sync):
+  // consider the 3 oldest weeks with eligible videos, avoid repeating the
+  // current playlist, prefer the playlist with the most candidate videos,
+  // prefer >5% progress, and otherwise take the oldest video.
+  function publishedTime(candidate) {
+    var time = Date.parse(candidate.publishedAt);
+    return isNaN(time) ? Infinity : time;
+  }
+
   function pickNextVideo() {
-    var buckets = {};
+    var candidates = [];
     var unavailable = readUnavailable();
     var elements = document.querySelectorAll(".video[data-video-id]");
     for (var i = 0; i < elements.length; i++) {
@@ -258,24 +266,60 @@ export const PLAYER_SCRIPT = `
       if (isSkipped(el.getAttribute("data-video-id"), unavailable)) continue;
       var week = el.getAttribute("data-week");
       if (!week) continue;
-      var entry = {
+      candidates.push({
         videoId: el.getAttribute("data-video-id"),
         playlistId: el.getAttribute("data-playlist-id"),
+        week: week,
+        publishedAt: el.getAttribute("data-published-at") || "",
+        progressPercent: parseFloat(el.getAttribute("data-progress-percent") || "0"),
         startSeconds: parseFloat(el.getAttribute("data-progress-seconds") || "0"),
-      };
-      if (!buckets[week]) buckets[week] = [];
-      buckets[week].push(entry);
+      });
     }
+    if (candidates.length === 0) return null;
 
-    var weeks = Object.keys(buckets).sort();
-    if (weeks.length === 0) return null;
-
-    var candidates = buckets[weeks[0]];
-    var otherPlaylists = candidates.filter(function (entry) {
-      return entry.playlistId !== currentPlaylistId;
+    var weekKeys = [];
+    for (var w = 0; w < candidates.length; w++) {
+      if (weekKeys.indexOf(candidates[w].week) === -1) weekKeys.push(candidates[w].week);
+    }
+    weekKeys.sort();
+    var oldestWeeks = weekKeys.slice(0, NEXT_VIDEO_WEEKS);
+    var pool = candidates.filter(function (candidate) {
+      return oldestWeeks.indexOf(candidate.week) !== -1;
     });
-    var pool = otherPlaylists.length > 0 ? otherPlaylists : candidates;
-    return pool[Math.floor(Math.random() * pool.length)];
+
+    var otherPlaylists = pool.filter(function (candidate) {
+      return candidate.playlistId !== currentPlaylistId;
+    });
+    if (otherPlaylists.length > 0) pool = otherPlaylists;
+
+    var counts = {};
+    for (var c = 0; c < pool.length; c++) {
+      var playlistId = pool[c].playlistId;
+      counts[playlistId] = (counts[playlistId] || 0) + 1;
+    }
+    var maxCount = 0;
+    for (var key in counts) {
+      if (counts[key] > maxCount) maxCount = counts[key];
+    }
+    pool = pool.filter(function (candidate) {
+      return counts[candidate.playlistId] === maxCount;
+    });
+
+    var inProgress = pool.filter(function (candidate) {
+      return candidate.progressPercent > PROGRESS_PREFERENCE_THRESHOLD;
+    });
+    if (inProgress.length > 0) pool = inProgress;
+
+    var oldest = pool[0];
+    var oldestTime = publishedTime(oldest);
+    for (var j = 1; j < pool.length; j++) {
+      var time = publishedTime(pool[j]);
+      if (time < oldestTime) {
+        oldest = pool[j];
+        oldestTime = time;
+      }
+    }
+    return oldest;
   }
 
   function playNext() {

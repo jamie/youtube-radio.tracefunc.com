@@ -21,6 +21,7 @@ const VideoIndicator: FC<{
       data-video-id={video.videoid}
       data-progress-seconds={video.progress_seconds}
       data-progress-percent={glyph.percent}
+      data-published-at={video.published_at}
       data-glyph-char={glyph.char}
       data-glyph-state={glyph.state}
       data-stale-char={clock ?? ""}

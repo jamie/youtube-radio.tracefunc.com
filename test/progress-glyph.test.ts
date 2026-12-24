@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeProgressGlyph } from "../src/progress-glyph";
+import { ageInWeeks, computeProgressGlyph, computeStaleClock } from "../src/progress-glyph";
 
 describe("computeProgressGlyph", () => {
   it("treats unknown duration as unwatched, regardless of progress_seconds", () => {
@@ -30,5 +30,44 @@ describe("computeProgressGlyph", () => {
 
   it("clamps percent to 100% if progress somehow exceeds duration", () => {
     expect(computeProgressGlyph(150, 100)).toMatchObject({ percent: 1, state: "done" });
+  });
+});
+
+describe("computeStaleClock", () => {
+  const now = new Date("2026-08-20T00:00:00Z");
+
+  it("counts whole weeks since publication", () => {
+    expect(ageInWeeks("2026-08-20T00:00:00Z", now)).toBe(0);
+    expect(ageInWeeks("2026-07-23T00:00:00Z", now)).toBe(4);
+    expect(ageInWeeks("2026-07-23T00:00:01Z", now)).toBe(3);
+  });
+
+  it("returns null for videos under 4 weeks old", () => {
+    expect(computeStaleClock(0, 100, "2026-07-23T00:00:01Z", now)).toBeNull();
+    expect(computeStaleClock(0, 100, "2026-08-13T00:00:00Z", now)).toBeNull();
+  });
+
+  it("shows a clock whose hour hand matches the video's age in weeks", () => {
+    // 4 weeks old -> 4 o'clock, 5 weeks -> 5 o'clock, etc.
+    expect(computeStaleClock(0, 100, "2026-07-23T00:00:00Z", now)).toBe("🕓");
+    expect(computeStaleClock(0, 100, "2026-07-16T00:00:00Z", now)).toBe("🕔");
+    expect(computeStaleClock(0, 100, "2026-06-04T00:00:00Z", now)).toBe("🕚");
+  });
+
+  it("caps the hour hand at 12 for videos 12+ weeks old", () => {
+    expect(computeStaleClock(0, 100, "2026-05-28T00:00:00Z", now)).toBe("🕛");
+    expect(computeStaleClock(0, 100, "2026-01-01T00:00:00Z", now)).toBe("🕛");
+  });
+
+  it("only applies to videos under 5% watched", () => {
+    const fiveWeeksOld = "2026-07-16T00:00:00Z";
+    expect(computeStaleClock(0, 100, fiveWeeksOld, now)).toBe("🕔");
+    expect(computeStaleClock(4, 100, fiveWeeksOld, now)).toBe("🕔");
+    expect(computeStaleClock(5, 100, fiveWeeksOld, now)).toBeNull();
+    expect(computeStaleClock(50, 100, fiveWeeksOld, now)).toBeNull();
+  });
+
+  it("treats unknown duration as 0% watched", () => {
+    expect(computeStaleClock(50, null, "2026-07-16T00:00:00Z", now)).toBe("🕔");
   });
 });

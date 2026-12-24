@@ -167,6 +167,53 @@ export const PLAYER_SCRIPT = `
     }
   }
 
+  // Playlist modes are server-persisted: right-clicking a playlist's name
+  // POSTs to cycle its mode, and the response carries the new mode's display
+  // info so the header and its videos' glyphs can update in place.
+  function findPlaylistHeader(playlistId) {
+    var headers = document.querySelectorAll(".playlist-name[data-playlist-id]");
+    for (var i = 0; i < headers.length; i++) {
+      if (headers[i].getAttribute("data-playlist-id") === playlistId) return headers[i];
+    }
+    return null;
+  }
+
+  function playlistShowsStaleClock(playlistId) {
+    var header = playlistId ? findPlaylistHeader(playlistId) : null;
+    return !header || header.getAttribute("data-stale-clock") !== "false";
+  }
+
+  function applyPlaylistMode(playlistId, info) {
+    var header = findPlaylistHeader(playlistId);
+    if (header) {
+      header.setAttribute("data-mode", info.mode);
+      header.setAttribute("data-stale-clock", info.showsStaleClock ? "true" : "false");
+      var marker = header.querySelector(".playlist-mode");
+      if (marker) marker.textContent = info.emoji || "";
+    }
+    var videos = document.querySelectorAll(".video[data-video-id]");
+    for (var i = 0; i < videos.length; i++) {
+      if (videos[i].getAttribute("data-playlist-id") === playlistId) applyVideoGlyph(videos[i]);
+    }
+  }
+
+  function applyVideoGlyph(el) {
+    var glyphEl = el.querySelector(".video-glyph");
+    if (!glyphEl) return;
+    var staleChar = el.getAttribute("data-stale-char");
+    var percent = parseFloat(el.getAttribute("data-progress-percent") || "0");
+    var playlistId = el.getAttribute("data-playlist-id");
+    var showClock =
+      !!staleChar && percent < STALE_PROGRESS_THRESHOLD && playlistShowsStaleClock(playlistId);
+    if (showClock) {
+      glyphEl.className = "video-glyph stale";
+      glyphEl.textContent = staleChar;
+    } else {
+      glyphEl.className = "video-glyph " + (el.getAttribute("data-glyph-state") || "unwatched");
+      glyphEl.textContent = el.getAttribute("data-glyph-char") || "▁";
+    }
+  }
+
   // Outlines the video currently loaded in the player (see .video.playing).
   function markPlaying(videoId) {
     var previous = currentVideoId && findVideoElement(currentVideoId);
@@ -251,20 +298,21 @@ export const PLAYER_SCRIPT = `
   // immediately, without waiting on a round trip and a full page reload.
   var PROGRESS_BLOCKS = ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"];
   var DONE_THRESHOLD = 0.95;
+  var STALE_PROGRESS_THRESHOLD = 0.05;
 
   function computeGlyph(progressSeconds, durationSeconds) {
     if (!durationSeconds || durationSeconds <= 0) {
-      return { char: PROGRESS_BLOCKS[0], state: "unwatched" };
+      return { char: PROGRESS_BLOCKS[0], percent: 0, state: "unwatched" };
     }
     var percent = Math.min(1, Math.max(0, progressSeconds / durationSeconds));
     if (percent >= DONE_THRESHOLD) {
-      return { char: PROGRESS_BLOCKS[7], state: "done" };
+      return { char: PROGRESS_BLOCKS[7], percent: percent, state: "done" };
     }
     if (percent === 0) {
-      return { char: PROGRESS_BLOCKS[0], state: "unwatched" };
+      return { char: PROGRESS_BLOCKS[0], percent: percent, state: "unwatched" };
     }
     var level = Math.min(7, Math.max(1, Math.round(percent * 8)));
-    return { char: PROGRESS_BLOCKS[level - 1], state: "in-progress" };
+    return { char: PROGRESS_BLOCKS[level - 1], percent: percent, state: "in-progress" };
   }
 
   function findVideoElement(videoId) {
@@ -284,11 +332,10 @@ export const PLAYER_SCRIPT = `
     if (!el) return;
     el.setAttribute("data-progress-seconds", String(currentTime));
     var glyph = computeGlyph(currentTime, duration);
-    var glyphEl = el.querySelector(".video-glyph");
-    if (glyphEl) {
-      glyphEl.className = "video-glyph " + glyph.state;
-      glyphEl.textContent = glyph.char;
-    }
+    el.setAttribute("data-progress-percent", String(glyph.percent));
+    el.setAttribute("data-glyph-char", glyph.char);
+    el.setAttribute("data-glyph-state", glyph.state);
+    applyVideoGlyph(el);
   }
 
   // "forceEnded" reports (and reflects locally) the video as fully watched,
@@ -443,6 +490,28 @@ export const PLAYER_SCRIPT = `
       setUnavailable(videoId, true);
       log("Skipping " + describeVideo(videoId) + " on this browser");
     }
+  });
+
+  // Right-click a playlist name to cycle its mode (default -> keep 🔒 -> ...).
+  // Mode is persisted server-side; the response tells us what to show.
+  document.addEventListener("contextmenu", function (event) {
+    var target = event.target.closest(".playlist-name[data-playlist-id]");
+    if (!target) return;
+    event.preventDefault();
+    var playlistId = target.getAttribute("data-playlist-id");
+    var name = target.getAttribute("data-title") || playlistId;
+    fetch("/api/playlists/" + encodeURIComponent(playlistId) + "/mode/cycle", { method: "POST" })
+      .then(function (res) {
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        return res.json();
+      })
+      .then(function (info) {
+        applyPlaylistMode(playlistId, info);
+        log("Playlist " + name + " mode: " + info.label + (info.emoji ? " " + info.emoji : ""));
+      })
+      .catch(function (error) {
+        log("Couldn't change mode for playlist " + name + ": " + error.message, true);
+      });
   });
 
   function isTypingTarget(element) {

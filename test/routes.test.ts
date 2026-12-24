@@ -1,7 +1,7 @@
 import { env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { app } from "../src/index";
-import { createPlaylist, getVideoByVideoId, insertNewVideos, recordProgress } from "../src/db/queries";
+import { createPlaylist, getPlaylistById, getVideoByVideoId, insertNewVideos, recordProgress } from "../src/db/queries";
 
 // See test/jobs-sync.test.ts: D1 storage is shared across tests in this
 // file, and `videoid`/`youtube_playlist_id` are globally unique.
@@ -26,6 +26,26 @@ describe("GET /", () => {
     expect(html).toContain('data-video-id="route_v1"');
     expect(html).toContain('data-title="Route Video 1"');
     expect(html).toContain('data-channel="Route Test Channel"');
+    expect(html).toContain('class="playlist-name"');
+    expect(html).toContain('data-title="Route Test Playlist"');
+  });
+
+  it("marks old, under-5%-watched videos with a week clock and leaves fresh ones alone", async () => {
+    const playlist = await createPlaylist(env.DB, {
+      youtubePlaylistId: "PLroutes_clock",
+      url: "https://youtube.com/playlist?list=PLroutes_clock",
+      title: "Clock Test Playlist",
+      channel: "Clock Channel",
+    });
+    await insertNewVideos(env.DB, playlist.id, [
+      { videoId: "route_stale_v1", title: "Stale Video", publishedAt: "2026-07-16T00:00:00Z" },
+      { videoId: "route_fresh_v1", title: "Fresh Video", publishedAt: "2026-08-13T00:00:00Z" },
+    ]);
+
+    const html = await (await app.request("/", {}, env)).text();
+    expect(html).toContain('data-stale-char="🕔"');
+    expect(html).toContain('class="video-glyph stale">🕔</span>');
+    expect(html).toMatch(/data-video-id="route_fresh_v1"[^>]*data-stale-char=""/);
   });
 
   it("serves the stylesheet unescaped so quoted CSS content survives", async () => {
@@ -170,6 +190,61 @@ describe("POST /playlists/:id/edit", () => {
       env,
     );
     expect(res.status).toBe(400);
+  });
+});
+
+describe("POST /api/playlists/:id/mode/cycle", () => {
+  it("cycles the persisted mode between default and keep", async () => {
+    const playlist = await createPlaylist(env.DB, {
+      youtubePlaylistId: "PLroutes_mode",
+      url: "https://youtube.com/playlist?list=PLroutes_mode",
+      title: "Mode Playlist",
+      channel: "Mode Channel",
+    });
+
+    const toKeep = await app.request(`/api/playlists/${playlist.id}/mode/cycle`, { method: "POST" }, env);
+    expect(toKeep.status).toBe(200);
+    expect(await toKeep.json()).toMatchObject({
+      id: playlist.id,
+      mode: "keep",
+      emoji: "🔒",
+      showsStaleClock: false,
+    });
+    expect((await getPlaylistById(env.DB, playlist.id))?.mode).toBe("keep");
+
+    const backToDefault = await app.request(`/api/playlists/${playlist.id}/mode/cycle`, { method: "POST" }, env);
+    expect(backToDefault.status).toBe(200);
+    expect(await backToDefault.json()).toMatchObject({
+      id: playlist.id,
+      mode: "default",
+      emoji: "",
+      showsStaleClock: true,
+    });
+    expect((await getPlaylistById(env.DB, playlist.id))?.mode).toBe("default");
+  });
+
+  it("hides stale clocks for a keep playlist when rendered", async () => {
+    const playlist = await createPlaylist(env.DB, {
+      youtubePlaylistId: "PLroutes_keep_render",
+      url: "https://youtube.com/playlist?list=PLroutes_keep_render",
+      title: "Kept Playlist",
+      channel: "Kept Channel",
+    });
+    await insertNewVideos(env.DB, playlist.id, [
+      { videoId: "route_kept_stale_v1", title: "Kept Stale Video", publishedAt: "2026-07-16T00:00:00Z" },
+    ]);
+    await app.request(`/api/playlists/${playlist.id}/mode/cycle`, { method: "POST" }, env);
+
+    const html = await (await app.request("/", {}, env)).text();
+    const match = html.match(/data-video-id="route_kept_stale_v1"[\s\S]*?<span class="video-glyph ([^"]*)">([^<]*)<\/span>/);
+    expect(match?.[1]).toBe("unwatched");
+    expect(match?.[2]).toBe("▁");
+    expect(html).toContain('data-stale-clock="false"');
+  });
+
+  it("rejects invalid ids and 404s for unknown playlists", async () => {
+    expect((await app.request("/api/playlists/nope/mode/cycle", { method: "POST" }, env)).status).toBe(400);
+    expect((await app.request("/api/playlists/999999/mode/cycle", { method: "POST" }, env)).status).toBe(404);
   });
 });
 

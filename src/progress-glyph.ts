@@ -6,6 +6,14 @@ const BLOCKS = ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"];
 
 export const CLEANUP_PROGRESS_THRESHOLD = 0.95;
 
+// A video with under 5% progress gets a clock marker once it's at least four
+// weeks old: the hour hand reflects how many weeks old it is (🕓 = 4 weeks),
+// capped at 🕛 once it's 12+ weeks old. Only applies outside 🔒 playlists.
+export const STALE_PROGRESS_THRESHOLD = 0.05;
+export const STALE_MIN_AGE_WEEKS = 4;
+const WEEKS_MS = 7 * 24 * 60 * 60 * 1000;
+const CLOCK_HOURS = ["🕐", "🕑", "🕒", "🕓", "🕔", "🕕", "🕖", "🕗", "🕘", "🕙", "🕚", "🕛"];
+
 export type ProgressState = "unwatched" | "in-progress" | "done";
 
 export interface ProgressGlyph {
@@ -38,4 +46,32 @@ export function computeProgressGlyph(
 
   const level = Math.min(7, Math.max(1, Math.round(percent * 8)));
   return { char: BLOCKS[level - 1]!, percent, state: "in-progress" };
+}
+
+/** Whole weeks between `publishedAt` and `now`, rounded down. */
+export function ageInWeeks(publishedAt: string, now: Date = new Date()): number {
+  const published = new Date(publishedAt).getTime();
+  return Math.floor((now.getTime() - published) / WEEKS_MS);
+}
+
+/**
+ * The clock emoji to show instead of the progress glyph for a stale video,
+ * or null if the video isn't eligible. Eligibility: at least 4 weeks old and
+ * under 5% watched. Unknown duration counts as 0% watched (same as
+ * computeProgressGlyph).
+ */
+export function computeStaleClock(
+  progressSeconds: number,
+  durationSeconds: number | null,
+  publishedAt: string,
+  now: Date = new Date(),
+): string | null {
+  const { percent } = computeProgressGlyph(progressSeconds, durationSeconds);
+  if (percent >= STALE_PROGRESS_THRESHOLD) return null;
+
+  const weeks = ageInWeeks(publishedAt, now);
+  if (!Number.isFinite(weeks) || weeks < STALE_MIN_AGE_WEEKS) return null;
+
+  const hour = Math.min(12, weeks);
+  return CLOCK_HOURS[hour - 1]!;
 }

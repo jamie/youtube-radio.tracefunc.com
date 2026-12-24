@@ -1,33 +1,61 @@
 import type { FC } from "hono/jsx";
 import { buildWeekColumns, formatWeekLabel, groupVideosByWeek, sortPlaylists, type PlaylistWithVideos } from "../grid";
-import { computeProgressGlyph } from "../progress-glyph";
+import { computeProgressGlyph, computeStaleClock } from "../progress-glyph";
+import { playlistModeInfo } from "../playlist-mode";
 import type { VideoRow } from "../db/queries";
 
-const VideoIndicator: FC<{ video: VideoRow; week: string; channel: string }> = ({ video, week, channel }) => {
+const VideoIndicator: FC<{
+  video: VideoRow;
+  week: string;
+  channel: string;
+  now: Date;
+  showStaleClock: boolean;
+}> = ({ video, week, channel, now, showStaleClock }) => {
   const glyph = computeProgressGlyph(video.progress_seconds, video.duration_seconds);
+  const clock = computeStaleClock(video.progress_seconds, video.duration_seconds, video.published_at, now);
+  const showClock = showStaleClock && clock !== null;
   return (
     <button
       type="button"
       class="video"
       data-video-id={video.videoid}
       data-progress-seconds={video.progress_seconds}
+      data-progress-percent={glyph.percent}
+      data-glyph-char={glyph.char}
+      data-glyph-state={glyph.state}
+      data-stale-char={clock ?? ""}
       data-playlist-id={video.playlist_id}
       data-week={week}
       data-title={video.title}
       data-channel={channel}
       title={video.title}
     >
-      <span class={`video-glyph ${glyph.state}`}>{glyph.char}</span>
+      <span class={`video-glyph ${showClock ? "stale" : glyph.state}`}>
+        {showClock && clock ? clock : glyph.char}
+      </span>
       <span class="video-skip" />
     </button>
   );
 };
 
 // A week's videos for one playlist, all in a single wrapping flex row.
-const VideoCell: FC<{ videos: VideoRow[]; week: string; channel: string }> = ({ videos, week, channel }) => (
+const VideoCell: FC<{
+  videos: VideoRow[];
+  week: string;
+  channel: string;
+  now: Date;
+  showStaleClock: boolean;
+}> = ({ videos, week, channel, now, showStaleClock }) => (
   <div class="video-cell">
     {videos.map((video) => (
-      <VideoIndicator key={video.videoid} video={video} week={week} channel={channel} />
+      <VideoIndicator
+        key={video.videoid}
+        video={video}
+        week={week}
+        channel={channel}
+        now={now}
+        showStaleClock={showStaleClock}
+      />
     ))}
   </div>
 );
@@ -37,6 +65,7 @@ const playlistLabel = (playlist: PlaylistWithVideos) => playlist.title ?? playli
 export const Grid: FC<{ playlists: PlaylistWithVideos[] }> = ({ playlists }) => {
   const weeks = buildWeekColumns(playlists);
   const sortedPlaylists = sortPlaylists(playlists);
+  const now = new Date();
 
   return (
     <div>
@@ -61,9 +90,21 @@ export const Grid: FC<{ playlists: PlaylistWithVideos[] }> = ({ playlists }) => 
           <tbody>
             {sortedPlaylists.map((playlist) => {
               const grouped = groupVideosByWeek(playlist);
+              const label = playlistLabel(playlist);
+              const mode = playlistModeInfo(playlist.mode);
               return (
                 <tr>
-                  <th>{playlistLabel(playlist)}</th>
+                  <th
+                    class="playlist-name"
+                    data-playlist-id={playlist.id}
+                    data-title={label}
+                    data-mode={mode.id}
+                    data-stale-clock={mode.showsStaleClock ? "true" : "false"}
+                    title="Right-click to cycle playlist mode"
+                  >
+                    {label}
+                    <span class="playlist-mode">{mode.emoji}</span>
+                  </th>
                   <td class="playlist-actions">
                     <a href={`/playlists/${playlist.id}/edit`}>Edit</a>
                     <a href={playlist.url} target="_blank" rel="noopener noreferrer">
@@ -72,7 +113,13 @@ export const Grid: FC<{ playlists: PlaylistWithVideos[] }> = ({ playlists }) => 
                   </td>
                   {weeks.map((week) => (
                     <td>
-                      <VideoCell videos={grouped.get(week) ?? []} week={week} channel={playlist.channel ?? playlistLabel(playlist)} />
+                      <VideoCell
+                        videos={grouped.get(week) ?? []}
+                        week={week}
+                        channel={playlist.channel ?? label}
+                        now={now}
+                        showStaleClock={mode.showsStaleClock}
+                      />
                     </td>
                   ))}
                 </tr>

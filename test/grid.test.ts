@@ -48,6 +48,7 @@ describe("buildWeekColumns / groupVideosByWeek", () => {
         created_at: "x",
         last_synced_at: null,
         last_sync_error: null,
+        mode: "default",
         videos: [
           video({ id: 1, videoid: "a", published_at: "2026-01-01T00:00:00Z" }),
           video({ id: 2, videoid: "b", published_at: "2026-01-02T00:00:00Z" }),
@@ -62,6 +63,7 @@ describe("buildWeekColumns / groupVideosByWeek", () => {
         created_at: "x",
         last_synced_at: null,
         last_sync_error: null,
+        mode: "default",
         videos: [video({ id: 3, videoid: "c", published_at: "2026-01-15T00:00:00Z" })],
       },
     ];
@@ -91,6 +93,7 @@ describe("sortPlaylists", () => {
     created_at: "x",
     last_synced_at: null,
     last_sync_error: null,
+    mode: "default",
     videos: Array.from({ length: videoCount }, (_, i) => video({ id: i, videoid: `v${id}-${i}` })),
   });
 

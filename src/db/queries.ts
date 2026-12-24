@@ -7,6 +7,7 @@ export interface PlaylistRow {
   created_at: string;
   last_synced_at: string | null;
   last_sync_error: string | null;
+  mode: string;
 }
 
 export interface VideoRow {
@@ -225,6 +226,13 @@ export async function recordSyncAttemptsBatch(
       .bind(attempt.error, attempt.playlistId),
   );
   await db.batch(statements);
+}
+
+export async function setPlaylistMode(db: D1Database, id: number, mode: string): Promise<PlaylistRow | null> {
+  return db
+    .prepare("UPDATE playlists SET mode = ? WHERE id = ? RETURNING *")
+    .bind(mode, id)
+    .first<PlaylistRow>();
 }
 
 export async function getVideoByVideoId(db: D1Database, videoId: string): Promise<VideoRow | null> {

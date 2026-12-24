@@ -1,9 +1,10 @@
 import { Hono } from "hono";
 import type { Bindings } from "./bindings";
 import { PLAYER_SCRIPT } from "./client/player-script";
-import { getPlaylistById, listPlaylistsWithVideos, recordProgress, resetProgress } from "./db/queries";
+import { getPlaylistById, listPlaylistsWithVideos, recordProgress, resetProgress, setPlaylistMode } from "./db/queries";
 import { runCleanup } from "./jobs/cleanup";
 import { syncAllPlaylists } from "./jobs/sync";
+import { nextPlaylistMode } from "./playlist-mode";
 import { subscribeToPlaylist, updatePlaylistDetails } from "./playlists";
 import { EditPlaylist } from "./views/EditPlaylist";
 import { Grid } from "./views/Grid";
@@ -53,6 +54,23 @@ app.post("/playlists/:id/edit", async (c) => {
   }
   await updatePlaylistDetails(c.env.DB, id, { url, title });
   return c.redirect("/");
+});
+
+app.post("/api/playlists/:id/mode/cycle", async (c) => {
+  const id = Number(c.req.param("id"));
+  if (!Number.isInteger(id)) return c.text("Invalid playlist id", 400);
+  const playlist = await getPlaylistById(c.env.DB, id);
+  if (!playlist) return c.text("Playlist not found", 404);
+  const next = nextPlaylistMode(playlist.mode);
+  const updated = await setPlaylistMode(c.env.DB, id, next.id);
+  if (!updated) return c.text("Playlist not found", 404);
+  return c.json({
+    id: updated.id,
+    mode: next.id,
+    label: next.label,
+    emoji: next.emoji,
+    showsStaleClock: next.showsStaleClock,
+  });
 });
 
 app.post("/api/progress", async (c) => {

@@ -12,6 +12,7 @@ import {
   listVideosForPlaylist,
   recordProgress,
   recordSyncAttemptsBatch,
+  setPlaylistMode,
   softDeleteVideos,
   updatePlaylist,
 } from "../src/db/queries";
@@ -189,6 +190,23 @@ describe("getPlaylistById / updatePlaylist", () => {
   it("returns null for an unknown playlist id", async () => {
     const result = await getPlaylistById(env.DB, 999999);
     expect(result).toBeNull();
+  });
+});
+
+describe("setPlaylistMode", () => {
+  it("persists the mode and leaves the rest of the playlist alone", async () => {
+    const playlist = await makePlaylist("PL_mode");
+    expect(playlist.mode).toBe("default");
+
+    const updated = await setPlaylistMode(env.DB, playlist.id, "keep");
+    expect(updated).toMatchObject({ id: playlist.id, mode: "keep", title: "Test Playlist" });
+
+    const fetched = await getPlaylistById(env.DB, playlist.id);
+    expect(fetched?.mode).toBe("keep");
+  });
+
+  it("returns null for an unknown playlist id", async () => {
+    expect(await setPlaylistMode(env.DB, 999999, "keep")).toBeNull();
   });
 });
 

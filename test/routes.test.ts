@@ -286,6 +286,87 @@ describe("POST /api/progress", () => {
   });
 });
 
+describe("week column trash icon", () => {
+  it("renders a trash button on columns containing old clock-marked videos", async () => {
+    const playlist = await createPlaylist(env.DB, {
+      youtubePlaylistId: "PLtrash_render",
+      url: "https://youtube.com/playlist?list=PLtrash_render",
+      title: "Trash Playlist",
+      channel: "Trash Channel",
+    });
+    await insertNewVideos(env.DB, playlist.id, [
+      { videoId: "trash_old_v1", title: "Old Video", publishedAt: "2026-05-11T00:00:00Z" },
+    ]);
+
+    const html = await (await app.request("/", {}, env)).text();
+    expect(html).toContain('data-stale-char="🕛"');
+    expect(html).toContain('class="week-trash" data-week="2026-05-11"');
+  });
+
+  it("does not render a trash button for a week whose only old videos are in a keep playlist", async () => {
+    const playlist = await createPlaylist(env.DB, {
+      youtubePlaylistId: "PLtrash_keep",
+      url: "https://youtube.com/playlist?list=PLtrash_keep",
+      title: "Kept Trash Playlist",
+      channel: "Kept Channel",
+    });
+    await insertNewVideos(env.DB, playlist.id, [
+      { videoId: "trash_kept_old_v1", title: "Kept Old Video", publishedAt: "2026-05-04T00:00:00Z" },
+    ]);
+    await app.request(`/api/playlists/${playlist.id}/mode/cycle`, { method: "POST" }, env);
+
+    const html = await (await app.request("/", {}, env)).text();
+    expect(html).not.toContain('class="week-trash" data-week="2026-05-04"');
+  });
+});
+
+describe("POST /api/progress/complete", () => {
+  it("marks the requested videos fully watched and returns their new progress", async () => {
+    const playlist = await createPlaylist(env.DB, {
+      youtubePlaylistId: "PLcomplete_route",
+      url: "https://youtube.com/playlist?list=PLcomplete_route",
+      title: "Complete Playlist",
+      channel: "Complete Channel",
+    });
+    await insertNewVideos(env.DB, playlist.id, [
+      { videoId: "route_complete_known", title: "Known", publishedAt: "2026-01-01T00:00:00Z" },
+      { videoId: "route_complete_unknown", title: "Unknown", publishedAt: "2026-01-01T00:00:00Z" },
+    ]);
+    await recordProgress(env.DB, "route_complete_known", { progressSeconds: 4, durationSeconds: 100 });
+
+    const res = await app.request(
+      "/api/progress/complete",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ videoIds: ["route_complete_known", "route_complete_unknown"] }),
+      },
+      env,
+    );
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Array<{ videoId: string; progressSeconds: number; durationSeconds: number }>;
+    expect(body.find((row) => row.videoId === "route_complete_known")).toMatchObject({
+      progressSeconds: 100,
+      durationSeconds: 100,
+    });
+    expect(body.find((row) => row.videoId === "route_complete_unknown")).toMatchObject({
+      progressSeconds: 1,
+      durationSeconds: 1,
+    });
+    expect((await getVideoByVideoId(env.DB, "route_complete_known"))?.progress_seconds).toBe(100);
+  });
+
+  it("rejects a malformed payload", async () => {
+    const res = await app.request(
+      "/api/progress/complete",
+      { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ videoIds: [1] }) },
+      env,
+    );
+    expect(res.status).toBe(400);
+  });
+});
+
 describe("POST /api/progress/reset", () => {
   it("rewinds progress to 0 and keeps the known duration", async () => {
     const playlist = await createPlaylist(env.DB, {

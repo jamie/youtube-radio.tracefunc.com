@@ -1,7 +1,14 @@
 import { Hono } from "hono";
 import type { Bindings } from "./bindings";
 import { PLAYER_SCRIPT } from "./client/player-script";
-import { getPlaylistById, listPlaylistsWithVideos, recordProgress, resetProgress, setPlaylistMode } from "./db/queries";
+import {
+  getPlaylistById,
+  listPlaylistsWithVideos,
+  markVideosFullyWatched,
+  recordProgress,
+  resetProgress,
+  setPlaylistMode,
+} from "./db/queries";
 import { runCleanup } from "./jobs/cleanup";
 import { syncAllPlaylists } from "./jobs/sync";
 import { nextPlaylistMode } from "./playlist-mode";
@@ -88,6 +95,24 @@ app.post("/api/progress", async (c) => {
     durationSeconds: body.duration,
   });
   return c.body(null, 204);
+});
+
+app.post("/api/progress/complete", async (c) => {
+  const body = await c.req.json<{ videoIds?: unknown }>();
+  if (
+    !Array.isArray(body.videoIds) ||
+    body.videoIds.some((videoId) => typeof videoId !== "string" || videoId.length === 0)
+  ) {
+    return c.text("Invalid complete payload", 400);
+  }
+  const updated = await markVideosFullyWatched(c.env.DB, body.videoIds as string[]);
+  return c.json(
+    updated.map((video) => ({
+      videoId: video.videoid,
+      progressSeconds: video.progress_seconds,
+      durationSeconds: video.duration_seconds,
+    })),
+  );
 });
 
 app.post("/api/progress/reset", async (c) => {

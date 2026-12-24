@@ -254,6 +254,40 @@ export async function recordProgress(
     .run();
 }
 
+export interface CompletedVideo {
+  videoid: string;
+  progress_seconds: number;
+  duration_seconds: number;
+}
+
+/**
+ * Marks videos fully watched in one batch. Uses a 1-second placeholder
+ * duration when a video has never been loaded into the embed (duration is
+ * still NULL), since a fully watched row needs duration_seconds > 0 for the
+ * progress glyph and cleanup threshold to read it as 100%.
+ */
+export async function markVideosFullyWatched(
+  db: D1Database,
+  videoIds: string[],
+): Promise<CompletedVideo[]> {
+  if (videoIds.length === 0) return [];
+  const placeholders = videoIds.map(() => "?").join(", ");
+  const result = await db
+    .prepare(
+      `UPDATE videos
+       SET duration_seconds = CASE WHEN duration_seconds IS NOT NULL AND duration_seconds > 0
+                                   THEN duration_seconds ELSE 1 END,
+           progress_seconds = CASE WHEN duration_seconds IS NOT NULL AND duration_seconds > 0
+                                   THEN duration_seconds ELSE 1 END,
+           last_watched_at = datetime('now')
+       WHERE videoid IN (${placeholders})
+       RETURNING videoid, progress_seconds, duration_seconds`,
+    )
+    .bind(...videoIds)
+    .all<CompletedVideo>();
+  return result.results;
+}
+
 /**
  * Rewinds a video to unwatched. Separate from recordProgress because the
  * client may not know the duration at reset time (it only comes from the

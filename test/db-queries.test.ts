@@ -10,6 +10,7 @@ import {
   insertNewVideos,
   insertNewVideosBatch,
   listVideosForPlaylist,
+  markVideosFullyWatched,
   recordProgress,
   recordSyncAttemptsBatch,
   setPlaylistMode,
@@ -109,6 +110,36 @@ describe("recordProgress", () => {
     expect(video?.progress_seconds).toBe(42);
     expect(video?.duration_seconds).toBe(100);
     expect(video?.last_watched_at).not.toBeNull();
+  });
+});
+
+describe("markVideosFullyWatched", () => {
+  it("completes known durations, uses a placeholder duration when unknown, and leaves others alone", async () => {
+    const playlist = await makePlaylist("PL_complete");
+    await insertNewVideos(env.DB, playlist.id, [
+      { videoId: "complete_known", title: "Known", publishedAt: "2026-01-01T00:00:00Z" },
+      { videoId: "complete_unknown", title: "Unknown", publishedAt: "2026-01-01T00:00:00Z" },
+      { videoId: "complete_untouched", title: "Untouched", publishedAt: "2026-01-01T00:00:00Z" },
+    ]);
+    await recordProgress(env.DB, "complete_known", { progressSeconds: 2, durationSeconds: 100 });
+
+    const updated = await markVideosFullyWatched(env.DB, ["complete_known", "complete_unknown", "complete_missing"]);
+
+    expect(updated).toHaveLength(2);
+    expect(updated.find((row) => row.videoid === "complete_known")).toMatchObject({
+      progress_seconds: 100,
+      duration_seconds: 100,
+    });
+    expect(updated.find((row) => row.videoid === "complete_unknown")).toMatchObject({
+      progress_seconds: 1,
+      duration_seconds: 1,
+    });
+
+    expect((await getVideoByVideoId(env.DB, "complete_known"))?.last_watched_at).not.toBeNull();
+    expect(await getVideoByVideoId(env.DB, "complete_untouched")).toMatchObject({
+      progress_seconds: 0,
+      duration_seconds: null,
+    });
   });
 });
 

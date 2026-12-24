@@ -35,6 +35,7 @@ export const Layout: FC<PropsWithChildren<{ commit?: string }>> = ({ commit, chi
         .video-glyph.in-progress { color: #d18b00; }
         .video-glyph.done { color: #2a8f4d; }
         .playlist-mode { margin-left: 0.25rem; }
+        .week-trash { border: none; background: none; cursor: pointer; padding: 0 0 0 0.25rem; font-size: 0.9rem; }
         .video-skip { display: none; width: 1.2em; }
         .video.unavailable .video-glyph, .video.stalled .video-glyph { display: none; }
         .video.unavailable .video-skip, .video.stalled .video-skip { display: inline-block; }

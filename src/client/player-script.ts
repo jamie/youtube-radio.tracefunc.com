@@ -216,6 +216,24 @@ export const PLAYER_SCRIPT = `
     }
   }
 
+  // Videos the column trash button clears: old ones currently showing a clock
+  // emoji plus partially-played ones (in-progress progress glyphs). Fresh,
+  // never-started videos are left alone.
+  function videosToCompleteInWeek(week) {
+    var videos = [];
+    var elements = document.querySelectorAll(".video[data-video-id][data-week]");
+    for (var i = 0; i < elements.length; i++) {
+      var el = elements[i];
+      if (el.getAttribute("data-week") !== week) continue;
+      var glyphEl = el.querySelector(".video-glyph");
+      if (!glyphEl) continue;
+      if (glyphEl.classList.contains("stale") || glyphEl.classList.contains("in-progress")) {
+        videos.push(el);
+      }
+    }
+    return videos;
+  }
+
   // Outlines the video currently loaded in the player (see .video.playing).
   function markPlaying(videoId) {
     var previous = currentVideoId && findVideoElement(currentVideoId);
@@ -486,6 +504,51 @@ export const PLAYER_SCRIPT = `
   };
 
   applyUnavailableMarkers();
+
+  document.addEventListener("click", function (event) {
+    var button = event.target.closest(".week-trash[data-week]");
+    if (!button) return;
+    event.preventDefault();
+    var week = button.getAttribute("data-week");
+    var videos = videosToCompleteInWeek(week);
+    if (videos.length === 0) return;
+    var videoIds = videos.map(function (el) {
+      return el.getAttribute("data-video-id");
+    });
+    button.disabled = true;
+    fetch("/api/progress/complete", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ videoIds: videoIds }),
+    })
+      .then(function (res) {
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        return res.json();
+      })
+      .then(function (updated) {
+        var byId = {};
+        for (var i = 0; i < updated.length; i++) byId[updated[i].videoId] = updated[i];
+        for (var j = 0; j < videos.length; j++) {
+          var el = videos[j];
+          var row = byId[el.getAttribute("data-video-id")];
+          if (row) el.setAttribute("data-progress-seconds", String(row.progressSeconds));
+          el.setAttribute("data-progress-percent", "1");
+          el.setAttribute("data-glyph-char", "█");
+          el.setAttribute("data-glyph-state", "done");
+          applyVideoGlyph(el);
+        }
+        log("Marked " + videos.length + " video" + (videos.length === 1 ? "" : "s") + " watched in week " + week);
+        if (videosToCompleteInWeek(week).length === 0) {
+          button.remove();
+        } else {
+          button.disabled = false;
+        }
+      })
+      .catch(function (error) {
+        button.disabled = false;
+        log("Couldn't mark week " + week + " videos watched: " + error.message, true);
+      });
+  });
 
   document.addEventListener("click", function (event) {
     var target = event.target.closest("[data-video-id]");

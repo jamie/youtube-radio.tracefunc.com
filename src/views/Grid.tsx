@@ -1,5 +1,5 @@
 import type { FC } from "hono/jsx";
-import { buildWeekColumns, formatWeekLabel, groupVideosByWeek, sortPlaylists, type PlaylistWithVideos } from "../grid";
+import { buildWeekColumns, formatWeekLabel, groupVideosByWeek, sortPlaylists, weekKey, type PlaylistWithVideos } from "../grid";
 import { computeProgressGlyph, computeStaleClock } from "../progress-glyph";
 import { playlistModeInfo } from "../playlist-mode";
 import type { VideoRow } from "../db/queries";
@@ -67,6 +67,15 @@ export const Grid: FC<{ playlists: PlaylistWithVideos[] }> = ({ playlists }) => 
   const weeks = buildWeekColumns(playlists);
   const sortedPlaylists = sortPlaylists(playlists);
   const now = new Date();
+  const weeksWithOldVideos = new Set<string>();
+  for (const playlist of playlists) {
+    if (!playlistModeInfo(playlist.mode).showsStaleClock) continue;
+    for (const video of playlist.videos) {
+      if (computeStaleClock(video.progress_seconds, video.duration_seconds, video.published_at, now)) {
+        weeksWithOldVideos.add(weekKey(video.published_at));
+      }
+    }
+  }
 
   return (
     <div>
@@ -84,7 +93,19 @@ export const Grid: FC<{ playlists: PlaylistWithVideos[] }> = ({ playlists }) => 
               <th>Playlist</th>
               <th>Links</th>
               {weeks.map((week) => (
-                <th>{formatWeekLabel(week)}</th>
+                <th>
+                  {formatWeekLabel(week)}
+                  {weeksWithOldVideos.has(week) && (
+                    <button
+                      type="button"
+                      class="week-trash"
+                      data-week={week}
+                      title="Mark old and partially-played videos in this column as fully watched"
+                    >
+                      🗑️
+                    </button>
+                  )}
+                </th>
               ))}
             </tr>
           </thead>

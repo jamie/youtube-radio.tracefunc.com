@@ -13,7 +13,7 @@ export const EditPlaylist: FC<{ playlist: PlaylistRow }> = ({ playlist }) => (
         <input type="text" name="title" value={playlist.title ?? ""} required />
       </label>
       <label>
-        YouTube playlist URL
+        Playlist or streams URL
         <input type="url" name="url" value={playlist.url} required />
       </label>
       <button type="submit">Save</button>

@@ -208,6 +208,7 @@ describe("getPlaylistById / updatePlaylist", () => {
       youtubePlaylistId: "PL_edit_new",
       url: "https://youtube.com/playlist?list=PL_edit_new",
       title: "Renamed",
+      sourceType: "playlist",
     });
 
     expect(updated?.title).toBe("Renamed");

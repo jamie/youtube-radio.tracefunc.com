@@ -72,6 +72,37 @@ describe("syncPlaylist", () => {
     expect(videos.map((v) => v.videoid).sort()).toEqual(["new", "old"]);
   });
 
+  it("syncs a channel streams source through search.list", async () => {
+    const playlist = await createPlaylist(env.DB, {
+      youtubePlaylistId: "UCsyncstreams",
+      url: "https://www.youtube.com/@example/streams",
+      title: "Streams",
+      channel: "Streams",
+      sourceType: "streams",
+    });
+
+    fetchSpy.mockResolvedValueOnce(
+      jsonResponse({
+        items: [
+          {
+            id: { videoId: "stream_sync_v1" },
+            snippet: { title: "Stream episode", publishedAt: "2026-08-15T00:00:00Z" },
+          },
+        ],
+      }),
+    );
+
+    const result = await syncPlaylist(env.DB, "key", playlist);
+
+    expect(result.inserted).toBe(1);
+    const calledUrl = new URL(fetchSpy.mock.calls[0]![0] as string);
+    expect(calledUrl.pathname).toBe("/youtube/v3/search");
+    expect(calledUrl.searchParams.get("channelId")).toBe("UCsyncstreams");
+    expect(calledUrl.searchParams.get("eventType")).toBe("completed");
+    const videos = await listVideosForPlaylist(env.DB, playlist.id);
+    expect(videos.map((v) => v.videoid)).toEqual(["stream_sync_v1"]);
+  });
+
   it("does not resurrect a soft-deleted video that's still in the live playlist", async () => {
     const playlist = await createPlaylist(env.DB, {
       youtubePlaylistId: "PLsyncdeleted",

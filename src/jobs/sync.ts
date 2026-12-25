@@ -7,13 +7,23 @@ import {
   recordSyncAttemptsBatch,
   type PlaylistRow,
 } from "../db/queries";
-import { fetchAllPlaylistItems } from "../youtube/client";
+import { fetchAllChannelStreams, fetchAllPlaylistItems, type PlaylistItem } from "../youtube/client";
 
 export interface SyncResult {
   playlistId: number;
   playlistTitle: string | null;
   inserted: number;
   error?: string;
+}
+
+function fetchItemsForPlaylist(
+  apiKey: string,
+  playlist: PlaylistRow,
+  knownVideoIds: Set<string>,
+): Promise<PlaylistItem[]> {
+  return playlist.source_type === "streams"
+    ? fetchAllChannelStreams(apiKey, playlist.youtube_playlist_id, knownVideoIds)
+    : fetchAllPlaylistItems(apiKey, playlist.youtube_playlist_id, knownVideoIds);
 }
 
 /**
@@ -28,7 +38,7 @@ export async function syncPlaylist(
   playlist: PlaylistRow,
 ): Promise<SyncResult> {
   const existingIds = await getExistingVideoIds(db, playlist.id);
-  const items = await fetchAllPlaylistItems(apiKey, playlist.youtube_playlist_id, existingIds);
+  const items = await fetchItemsForPlaylist(apiKey, playlist, existingIds);
 
   const newItems = items.filter((item) => !existingIds.has(item.videoId));
   const inserted = await insertNewVideos(
@@ -62,7 +72,7 @@ export async function syncAllPlaylists(db: D1Database, apiKey: string): Promise<
     playlists.map(async (playlist) => {
       try {
         const knownVideoIds = existingIdsByPlaylist.get(playlist.id) ?? new Set<string>();
-        const items = await fetchAllPlaylistItems(apiKey, playlist.youtube_playlist_id, knownVideoIds);
+        const items = await fetchItemsForPlaylist(apiKey, playlist, knownVideoIds);
         return { playlist, items, error: null as string | null };
       } catch (error) {
         return { playlist, items: [], error: error instanceof Error ? error.message : String(error) };

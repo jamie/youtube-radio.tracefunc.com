@@ -1,9 +1,12 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import {
   extractPlaylistId,
+  fetchAllChannelStreams,
   fetchAllPlaylistItems,
   fetchPlaylistMetadata,
+  fetchStreamsMetadata,
   minPublishedAt,
+  parseYouTubeSource,
   YouTubeApiError,
 } from "../src/youtube/client";
 
@@ -25,6 +28,37 @@ describe("extractPlaylistId", () => {
 
   it("throws when there is no list param", () => {
     expect(() => extractPlaylistId("https://www.youtube.com/watch?v=abc")).toThrow();
+  });
+});
+
+describe("parseYouTubeSource", () => {
+  it("parses playlist URLs", () => {
+    expect(parseYouTubeSource("https://www.youtube.com/playlist?list=PLabc")).toEqual({
+      kind: "playlist",
+      playlistId: "PLabc",
+    });
+  });
+
+  it("parses @handle streams URLs", () => {
+    expect(parseYouTubeSource("https://www.youtube.com/@alyandfila/streams")).toEqual({
+      kind: "streams",
+      handle: "@alyandfila",
+    });
+  });
+
+  it("parses channel-id and username streams URLs", () => {
+    expect(parseYouTubeSource("https://www.youtube.com/channel/UCabc/streams")).toEqual({
+      kind: "streams",
+      channelId: "UCabc",
+    });
+    expect(parseYouTubeSource("https://www.youtube.com/user/AlyFila/streams")).toEqual({
+      kind: "streams",
+      username: "AlyFila",
+    });
+  });
+
+  it("rejects URLs that are neither a playlist nor a streams tab", () => {
+    expect(() => parseYouTubeSource("https://www.youtube.com/@alyandfila")).toThrow(/Unsupported/);
   });
 });
 
@@ -70,6 +104,139 @@ describe("fetchPlaylistMetadata", () => {
   it("throws YouTubeApiError on a non-ok response", async () => {
     fetchSpy.mockResolvedValueOnce(new Response("nope", { status: 403 }));
     await expect(fetchPlaylistMetadata("key", "PLxyz")).rejects.toBeInstanceOf(YouTubeApiError);
+  });
+});
+
+describe("fetchStreamsMetadata", () => {
+  let fetchSpy: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("resolves a handle through channels.list", async () => {
+    fetchSpy.mockResolvedValueOnce(
+      jsonResponse({ items: [{ id: "UCaly", snippet: { title: "Aly & Fila" } }] }),
+    );
+
+    const result = await fetchStreamsMetadata("key", { kind: "streams", handle: "@alyandfila" });
+
+    expect(result).toEqual({ channelId: "UCaly", title: "Aly & Fila", channel: "Aly & Fila" });
+    const calledUrl = new URL(fetchSpy.mock.calls[0]![0] as string);
+    expect(calledUrl.pathname).toBe("/youtube/v3/channels");
+    expect(calledUrl.searchParams.get("forHandle")).toBe("@alyandfila");
+    expect(calledUrl.searchParams.get("key")).toBe("key");
+  });
+
+  it("looks up a channel id directly", async () => {
+    fetchSpy.mockResolvedValueOnce(
+      jsonResponse({ items: [{ id: "UCabc", snippet: { title: "Channel" } }] }),
+    );
+
+    await fetchStreamsMetadata("key", { kind: "streams", channelId: "UCabc" });
+
+    const calledUrl = new URL(fetchSpy.mock.calls[0]![0] as string);
+    expect(calledUrl.searchParams.get("id")).toBe("UCabc");
+  });
+
+  it("throws when the channel doesn't exist", async () => {
+    fetchSpy.mockResolvedValueOnce(jsonResponse({ items: [] }));
+    await expect(fetchStreamsMetadata("key", { kind: "streams", handle: "@missing" })).rejects.toThrow(
+      /not found/,
+    );
+  });
+});
+
+describe("fetchAllChannelStreams", () => {
+  let fetchSpy: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("searches completed videos for the channel, decodes titles, and paginates", async () => {
+    fetchSpy
+      .mockResolvedValueOnce(
+        jsonResponse({
+          nextPageToken: "page2",
+          items: [
+            {
+              id: { videoId: "s1" },
+              snippet: {
+                title: "Future Sound of Egypt 994 with Aly &amp; Fila",
+                publishedAt: "2026-08-15T00:00:00Z",
+              },
+            },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          items: [
+            {
+              id: { videoId: "s2" },
+              snippet: { title: "Episode 2", publishedAt: "2026-08-01T00:00:00Z" },
+            },
+          ],
+        }),
+      );
+
+    const items = await fetchAllChannelStreams("key", "UCaly");
+
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    const firstUrl = new URL(fetchSpy.mock.calls[0]![0] as string);
+    expect(firstUrl.pathname).toBe("/youtube/v3/search");
+    expect(firstUrl.searchParams.get("channelId")).toBe("UCaly");
+    expect(firstUrl.searchParams.get("eventType")).toBe("completed");
+    expect(firstUrl.searchParams.get("type")).toBe("video");
+    expect(firstUrl.searchParams.get("order")).toBe("date");
+    expect(firstUrl.searchParams.get("publishedAfter")).toBe(minPublishedAt());
+    const secondUrl = new URL(fetchSpy.mock.calls[1]![0] as string);
+    expect(secondUrl.searchParams.get("pageToken")).toBe("page2");
+    expect(items).toEqual([
+      { videoId: "s1", title: "Future Sound of Egypt 994 with Aly & Fila", publishedAt: "2026-08-15T00:00:00Z" },
+      { videoId: "s2", title: "Episode 2", publishedAt: "2026-08-01T00:00:00Z" },
+    ]);
+  });
+
+  it("skips pre-cutoff streams and stops paginating once a page has nothing new", async () => {
+    fetchSpy
+      .mockResolvedValueOnce(
+        jsonResponse({
+          nextPageToken: "page2",
+          items: [
+            {
+              id: { videoId: "old" },
+              snippet: { title: "Old stream", publishedAt: "2019-03-01T00:00:00Z" },
+            },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          items: [
+            {
+              id: { videoId: "never-fetched" },
+              snippet: { title: "Not reached", publishedAt: "2026-08-01T00:00:00Z" },
+            },
+          ],
+        }),
+      );
+
+    const items = await fetchAllChannelStreams("key", "UCaly");
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(items).toEqual([]);
   });
 });
 

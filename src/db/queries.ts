@@ -8,6 +8,7 @@ export interface PlaylistRow {
   last_synced_at: string | null;
   last_sync_error: string | null;
   mode: string;
+  source_type: string;
 }
 
 export interface VideoRow {
@@ -28,6 +29,8 @@ export interface NewPlaylist {
   url: string;
   title: string;
   channel: string;
+  /** "playlist" (default) or "streams". */
+  sourceType?: string;
 }
 
 export interface NewVideo {
@@ -39,11 +42,17 @@ export interface NewVideo {
 export async function createPlaylist(db: D1Database, playlist: NewPlaylist): Promise<PlaylistRow> {
   const row = await db
     .prepare(
-      `INSERT INTO playlists (youtube_playlist_id, url, title, channel)
-       VALUES (?, ?, ?, ?)
+      `INSERT INTO playlists (youtube_playlist_id, url, title, channel, source_type)
+       VALUES (?, ?, ?, ?, ?)
        RETURNING *`,
     )
-    .bind(playlist.youtubePlaylistId, playlist.url, playlist.title, playlist.channel)
+    .bind(
+      playlist.youtubePlaylistId,
+      playlist.url,
+      playlist.title,
+      playlist.channel,
+      playlist.sourceType ?? "playlist",
+    )
     .first<PlaylistRow>();
   if (!row) throw new Error("Failed to create playlist");
   return row;
@@ -62,6 +71,7 @@ export interface PlaylistUpdate {
   youtubePlaylistId: string;
   url: string;
   title: string;
+  sourceType: string;
 }
 
 export async function updatePlaylist(
@@ -71,11 +81,11 @@ export async function updatePlaylist(
 ): Promise<PlaylistRow | null> {
   return db
     .prepare(
-      `UPDATE playlists SET youtube_playlist_id = ?, url = ?, title = ?
+      `UPDATE playlists SET youtube_playlist_id = ?, url = ?, title = ?, source_type = ?
        WHERE id = ?
        RETURNING *`,
     )
-    .bind(update.youtubePlaylistId, update.url, update.title, id)
+    .bind(update.youtubePlaylistId, update.url, update.title, update.sourceType, id)
     .first<PlaylistRow>();
 }
 

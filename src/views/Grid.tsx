@@ -80,7 +80,7 @@ export const Grid: FC<{ playlists: PlaylistWithVideos[] }> = ({ playlists }) => 
   return (
     <div>
       <form class="subscribe" method="post" action="/playlists">
-        <input type="url" name="url" placeholder="YouTube playlist URL" required />
+        <input type="url" name="url" placeholder="YouTube playlist or channel streams URL" required />
         <button type="submit">Subscribe</button>
       </form>
 

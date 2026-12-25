@@ -1,5 +1,12 @@
 import { createPlaylist, insertNewVideos, updatePlaylist, type PlaylistRow } from "./db/queries";
-import { extractPlaylistId, fetchAllPlaylistItems, fetchPlaylistMetadata } from "./youtube/client";
+import {
+  fetchAllChannelStreams,
+  fetchAllPlaylistItems,
+  fetchPlaylistMetadata,
+  parseYouTubeSource,
+  fetchStreamsMetadata,
+  type PlaylistItem,
+} from "./youtube/client";
 
 // Matches the Rails app's PlaylistUpdateVideosJob behavior for a brand new
 // subscription: seed it with the most recent 10 videos rather than the
@@ -17,17 +24,30 @@ export async function subscribeToPlaylist(
   apiKey: string,
   url: string,
 ): Promise<PlaylistRow> {
-  const youtubePlaylistId = extractPlaylistId(url);
-  const metadata = await fetchPlaylistMetadata(apiKey, youtubePlaylistId);
+  const source = parseYouTubeSource(url);
+  let youtubePlaylistId: string;
+  let metadata: { title: string; channel: string };
+  let items: PlaylistItem[];
+
+  if (source.kind === "streams") {
+    const channel = await fetchStreamsMetadata(apiKey, source);
+    youtubePlaylistId = channel.channelId;
+    metadata = { title: channel.title, channel: channel.channel };
+    items = await fetchAllChannelStreams(apiKey, channel.channelId);
+  } else {
+    youtubePlaylistId = source.playlistId;
+    metadata = await fetchPlaylistMetadata(apiKey, youtubePlaylistId);
+    items = await fetchAllPlaylistItems(apiKey, youtubePlaylistId);
+  }
 
   const playlist = await createPlaylist(db, {
     youtubePlaylistId,
     url,
     title: metadata.title,
     channel: metadata.channel,
+    sourceType: source.kind,
   });
 
-  const items = await fetchAllPlaylistItems(apiKey, youtubePlaylistId);
   const mostRecent = [...items]
     .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt))
     .slice(0, INITIAL_VIDEO_COUNT);
@@ -42,20 +62,29 @@ export async function subscribeToPlaylist(
 }
 
 /**
- * Updates a playlist's name and/or URL. The URL is re-parsed for its `list`
- * id so a corrected URL also fixes which playlist the sync job follows, not
- * just the link shown to the user.
+ * Updates a playlist's name and/or URL. The URL is re-parsed for its playlist
+ * or channel id (resolving a streams-tab handle if needed) so a corrected URL
+ * also fixes which source the sync job follows, not just the link shown.
  */
 export async function updatePlaylistDetails(
   db: D1Database,
+  apiKey: string,
   id: number,
   details: { url: string; title: string },
 ): Promise<PlaylistRow> {
-  const youtubePlaylistId = extractPlaylistId(details.url);
+  const source = parseYouTubeSource(details.url);
+  let youtubePlaylistId: string;
+  if (source.kind === "streams") {
+    const channel = await fetchStreamsMetadata(apiKey, source);
+    youtubePlaylistId = channel.channelId;
+  } else {
+    youtubePlaylistId = source.playlistId;
+  }
   const updated = await updatePlaylist(db, id, {
     youtubePlaylistId,
     url: details.url,
     title: details.title,
+    sourceType: source.kind,
   });
   if (!updated) throw new Error(`Playlist not found: ${id}`);
   return updated;

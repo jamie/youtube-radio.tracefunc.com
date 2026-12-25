@@ -15,7 +15,13 @@
  * from the environment.
  */
 import { readFileSync } from "node:fs";
-import { fetchAllPlaylistItems, fetchPlaylistMetadata, extractPlaylistId } from "../src/youtube/client";
+import {
+  fetchAllChannelStreams,
+  fetchAllPlaylistItems,
+  fetchPlaylistMetadata,
+  fetchStreamsMetadata,
+  parseYouTubeSource,
+} from "../src/youtube/client";
 
 // A State Of Trance Episodes, by Armin van Buuren — the playlist that was
 // found (during design) to have silently stopped syncing in the Rails app.
@@ -43,16 +49,25 @@ function loadApiKey(): string {
 async function main() {
   const apiKey = loadApiKey();
   const url = process.argv[2] ?? EXAMPLE_PLAYLIST_URL;
-  const playlistId = extractPlaylistId(url);
+  const source = parseYouTubeSource(url);
 
-  console.log(`Playlist URL: ${url}`);
-  console.log(`Playlist ID:  ${playlistId}\n`);
+  console.log(`Source URL: ${url}`);
+  let metadata: { title: string; channel: string };
+  let items;
 
-  const metadata = await fetchPlaylistMetadata(apiKey, playlistId);
+  if (source.kind === "streams") {
+    const channel = await fetchStreamsMetadata(apiKey, source);
+    console.log(`Channel ID: ${channel.channelId}`);
+    metadata = { title: channel.title, channel: channel.channel };
+    items = await fetchAllChannelStreams(apiKey, channel.channelId);
+  } else {
+    console.log(`Playlist ID: ${source.playlistId}`);
+    metadata = await fetchPlaylistMetadata(apiKey, source.playlistId);
+    items = await fetchAllPlaylistItems(apiKey, source.playlistId);
+  }
+
   console.log(`Title:   ${metadata.title}`);
   console.log(`Channel: ${metadata.channel}\n`);
-
-  const items = await fetchAllPlaylistItems(apiKey, playlistId);
   console.log(`Fetched ${items.length} video(s).\n`);
 
   const sorted = [...items].sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));

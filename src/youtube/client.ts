@@ -43,17 +43,53 @@ export interface PlaylistItem {
   publishedAt: string;
 }
 
+export type YouTubeSource =
+  | { kind: "playlist"; playlistId: string }
+  | { kind: "streams"; handle?: string; channelId?: string; username?: string };
+
+/**
+ * Parses a subscribed YouTube URL: either a playlist URL (`?list=...`) or a
+ * channel's streams tab (`/@handle/streams`, `/channel/UC.../streams`, or
+ * `/user/name/streams`). The streams tab is resolved to a channel id before
+ * reading its past live streams via search.list.
+ */
+export function parseYouTubeSource(url: string): YouTubeSource {
+  const parsed = new URL(url);
+  const playlistId = parsed.searchParams.get("list");
+  if (playlistId) {
+    return { kind: "playlist", playlistId };
+  }
+
+  const segments = parsed.pathname
+    .split("/")
+    .filter(Boolean)
+    .map((segment) => decodeURIComponent(segment));
+  if (segments[segments.length - 1] === "streams") {
+    const root = segments[0];
+    if (root?.startsWith("@") && root.length > 1) {
+      return { kind: "streams", handle: root };
+    }
+    if (root === "channel" && segments[1]) {
+      return { kind: "streams", channelId: segments[1] };
+    }
+    if (root === "user" && segments[1]) {
+      return { kind: "streams", username: segments[1] };
+    }
+  }
+
+  throw new Error(`Unsupported YouTube URL: ${url}`);
+}
+
 /**
  * Extracts the `list` query param (the playlist ID) from a YouTube playlist URL.
  * Throws if the URL doesn't look like a playlist URL.
  */
 export function extractPlaylistId(url: string): string {
-  const parsed = new URL(url);
-  const playlistId = parsed.searchParams.get("list");
-  if (!playlistId) {
+  const source = parseYouTubeSource(url);
+  if (source.kind !== "playlist") {
     throw new Error(`URL has no "list" query param: ${url}`);
   }
-  return playlistId;
+  return source.playlistId;
 }
 
 async function youtubeGet(
@@ -77,6 +113,124 @@ async function youtubeGet(
     );
   }
   return response.json();
+}
+
+export interface StreamsMetadata {
+  channelId: string;
+  title: string;
+  channel: string;
+}
+
+/** Resolves a channel streams URL to the channel's id, title, and channel name. */
+export async function fetchStreamsMetadata(
+  apiKey: string,
+  source: Extract<YouTubeSource, { kind: "streams" }>,
+): Promise<StreamsMetadata> {
+  const params: Record<string, string> = { part: "snippet" };
+  if (source.channelId) {
+    params.id = source.channelId;
+  } else if (source.handle) {
+    params.forHandle = source.handle;
+  } else if (source.username) {
+    params.forUsername = source.username;
+  }
+
+  const data = await youtubeGet(apiKey, "channels", params);
+  const item = data.items?.[0];
+  const title = item?.snippet?.title as string | undefined;
+  if (!item?.id || !title) {
+    throw new Error(`Channel not found: ${source.handle ?? source.channelId ?? source.username}`);
+  }
+
+  return {
+    channelId: item.id,
+    title,
+    channel: title,
+  };
+}
+
+/**
+ * Fetches past live streams for a channel's streams tab. The Data API has no
+ * streams-tab endpoint, so this uses search.list with eventType=completed
+ * (past broadcasts), type=video, newest first. Costs 100 quota units per page,
+ * still well within the daily quota at one page per sync.
+ */
+export async function fetchAllChannelStreams(
+  apiKey: string,
+  channelId: string,
+  knownVideoIds: Set<string> = new Set(),
+): Promise<PlaylistItem[]> {
+  const items: PlaylistItem[] = [];
+  const cutoff = minPublishedAt();
+  let pageToken: string | undefined;
+  let pages = 0;
+
+  do {
+    const data = await youtubeGet(apiKey, "search", {
+      part: "snippet",
+      channelId,
+      eventType: "completed",
+      type: "video",
+      order: "date",
+      maxResults: "50",
+      publishedAfter: cutoff,
+      ...(pageToken ? { pageToken } : {}),
+    });
+
+    const pageItems: unknown[] = data.items ?? [];
+    let sawNewVideo = false;
+
+    for (const item of pageItems) {
+      const videoId = ((item as { id?: { videoId?: string } }).id?.videoId) as string | undefined;
+      const snippet = (item as { snippet?: Record<string, unknown> }).snippet;
+      const rawTitle = snippet?.title as string | undefined;
+      const publishedAt = snippet?.publishedAt as string | undefined;
+      if (!videoId || !rawTitle || !publishedAt) continue;
+      const title = decodeHtmlEntities(rawTitle);
+      if (title === "Deleted video" || title === "Private video") continue;
+      // publishedAt is always a full ISO 8601 UTC timestamp, so string
+      // comparison against the cutoff sorts correctly.
+      if (publishedAt < cutoff) {
+        continue;
+      }
+      if (!knownVideoIds.has(videoId)) {
+        sawNewVideo = true;
+      }
+      items.push({ videoId, title, publishedAt });
+    }
+
+    pageToken = data.nextPageToken;
+    pages += 1;
+
+    if (pageItems.length > 0 && !sawNewVideo) break;
+  } while (pageToken && pages < MAX_PAGES);
+
+  console.log(`channel streams ${channelId}: fetched ${pages} page(s), ${items.length} item(s) in window`);
+  return items;
+}
+
+function decodeHtmlEntities(text: string): string {
+  return text.replace(/&(#x[0-9a-fA-F]+|#[0-9]+|amp|lt|gt|quot|apos);/g, (match, entity: string) => {
+    switch (entity) {
+      case "amp":
+        return "&";
+      case "lt":
+        return "<";
+      case "gt":
+        return ">";
+      case "quot":
+        return '"';
+      case "apos":
+        return "'";
+      default: {
+        const code =
+          entity.startsWith("#x") || entity.startsWith("#X")
+            ? parseInt(entity.slice(2), 16)
+            : parseInt(entity.slice(1), 10);
+        return Number.isFinite(code) ? String.fromCodePoint(code) : match;
+      }
+    }
+  });
 }
 
 export async function fetchPlaylistMetadata(

@@ -21,6 +21,11 @@ describe("D1 migrations", () => {
       .bind("PLxyz")
       .first();
 
-    expect(row).toMatchObject({ title: "Test Playlist", channel: "Test Channel", mode: "default" });
+    expect(row).toMatchObject({
+      title: "Test Playlist",
+      channel: "Test Channel",
+      mode: "default",
+      source_type: "playlist",
+    });
   });
 });

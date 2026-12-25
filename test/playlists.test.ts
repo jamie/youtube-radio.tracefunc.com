@@ -54,6 +54,57 @@ describe("subscribeToPlaylist", () => {
     const ids = videos.map((v) => v.videoid).sort();
     expect(ids).toEqual(["v10", "v11", "v12", "v13", "v14", "v5", "v6", "v7", "v8", "v9"]);
   });
+
+  it("subscribes to a channel streams URL by resolving the handle and searching past streams", async () => {
+    fetchSpy.mockImplementation((input: string) => {
+      const url = new URL(input);
+      if (url.pathname.endsWith("/channels")) {
+        expect(url.searchParams.get("forHandle")).toBe("@alyandfila");
+        return Promise.resolve(
+          jsonResponse({ items: [{ id: "UCaly", snippet: { title: "Aly & Fila" } }] }),
+        );
+      }
+      if (url.pathname.endsWith("/search")) {
+        expect(url.searchParams.get("channelId")).toBe("UCaly");
+        expect(url.searchParams.get("eventType")).toBe("completed");
+        const items = Array.from({ length: 15 }, (_, i) => ({
+          id: { videoId: `stream_v${i}` },
+          snippet: {
+            title: `Stream ${i}`,
+            publishedAt: new Date(Date.UTC(2026, 7, i + 1)).toISOString(),
+          },
+        }));
+        return Promise.resolve(jsonResponse({ items }));
+      }
+      throw new Error(`Unexpected fetch: ${input}`);
+    });
+
+    const playlist = await subscribeToPlaylist(
+      env.DB,
+      "key",
+      "https://www.youtube.com/@alyandfila/streams",
+    );
+
+    expect(playlist.title).toBe("Aly & Fila");
+    expect(playlist.channel).toBe("Aly & Fila");
+    expect(playlist.youtube_playlist_id).toBe("UCaly");
+    expect(playlist.source_type).toBe("streams");
+
+    const videos = await listVideosForPlaylist(env.DB, playlist.id);
+    expect(videos).toHaveLength(10);
+    expect(videos.map((v) => v.videoid).sort()).toEqual([
+      "stream_v10",
+      "stream_v11",
+      "stream_v12",
+      "stream_v13",
+      "stream_v14",
+      "stream_v5",
+      "stream_v6",
+      "stream_v7",
+      "stream_v8",
+      "stream_v9",
+    ]);
+  });
 });
 
 describe("updatePlaylistDetails", () => {
@@ -69,16 +120,48 @@ describe("updatePlaylistDetails", () => {
 
     const playlist = await subscribeToPlaylist(env.DB, "key", "https://youtube.com/playlist?list=PLold");
 
-    const updated = await updatePlaylistDetails(env.DB, playlist.id, {
+    const updated = await updatePlaylistDetails(env.DB, "key", playlist.id, {
       url: "https://youtube.com/playlist?list=PLnew",
       title: "New Name",
     });
 
     expect(updated.title).toBe("New Name");
     expect(updated.youtube_playlist_id).toBe("PLnew");
+    expect(updated.source_type).toBe("playlist");
 
     const fetched = await getPlaylistById(env.DB, playlist.id);
     expect(fetched?.url).toBe("https://youtube.com/playlist?list=PLnew");
+
+    vi.unstubAllGlobals();
+  });
+
+  it("switches a playlist to a streams source by resolving the new channel handle", async () => {
+    const fetchSpy = vi.fn().mockImplementation((input: string) => {
+      const url = new URL(input);
+      if (url.pathname.endsWith("/channels")) {
+        return Promise.resolve(
+          jsonResponse({ items: [{ id: "UCupdatedstreams", snippet: { title: "Aly & Fila" } }] }),
+        );
+      }
+      if (url.pathname.endsWith("/playlists")) {
+        return Promise.resolve(
+          jsonResponse({ items: [{ snippet: { title: "Old", channelTitle: "Old Channel" } }] }),
+        );
+      }
+      return Promise.resolve(jsonResponse({ items: [] }));
+    });
+    vi.stubGlobal("fetch", fetchSpy);
+
+    const playlist = await subscribeToPlaylist(env.DB, "key", "https://youtube.com/playlist?list=PLoldstreams");
+
+    const updated = await updatePlaylistDetails(env.DB, "key", playlist.id, {
+      url: "https://www.youtube.com/@alyandfila/streams",
+      title: "Aly Streams",
+    });
+
+    expect(updated.youtube_playlist_id).toBe("UCupdatedstreams");
+    expect(updated.source_type).toBe("streams");
+    expect(updated.url).toBe("https://www.youtube.com/@alyandfila/streams");
 
     vi.unstubAllGlobals();
   });

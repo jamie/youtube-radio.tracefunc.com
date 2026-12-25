@@ -59,7 +59,7 @@ app.post("/playlists/:id/edit", async (c) => {
   if (typeof url !== "string" || url.length === 0 || typeof title !== "string" || title.length === 0) {
     return c.text("Missing url or title", 400);
   }
-  await updatePlaylistDetails(c.env.DB, id, { url, title });
+  await updatePlaylistDetails(c.env.DB, c.env.YOUTUBE_API_KEY, id, { url, title });
   return c.redirect("/");
 });
 
